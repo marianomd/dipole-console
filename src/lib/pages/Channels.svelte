@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Channels & Zones (NeonPlug's editor, in Ferrite's look): the radio's channels and zones read into a table (by
+  // Channels & Zones (NeonPlug's editor, in Dipole's look): the radio's channels and zones read into a table (by
   // itself when the page opens on a connected radio), the core columns edited in place and every field in the side
   // panel, several rows at once from the bulk bar, and written back after a backup file and a diff. One toolbar:
   // Read, Write (with the count of changes), File (saved files, CHIRP CSV, a radio backup), Undo. Unwritten changes

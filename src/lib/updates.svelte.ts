@@ -7,12 +7,12 @@ import { olderThan } from "./version";
 import { isFeed, newerIn, type Feed } from "./feed";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
 
-export const UPDATES_ON = true;
+export const UPDATES_ON = false; // Beta1 uses the bundled release or an explicit local file.
 
 /** UPD-25: the feed naming the latest Ferrite (and Console), served with CORS so the web build can read it too. */
-export const FEED = "https://ferritefw.dev/releases/latest.json";
+export const FEED = "https://github.com/marianomd/dipole/releases/latest/download/latest.json";
 /** Where a Console that can't update itself (the web build, Windows' portable .exe) sends you. */
-export const CONSOLE_DOWNLOADS = "https://github.com/FerriteFW/console/releases/latest";
+export const CONSOLE_DOWNLOADS = "https://github.com/marianomd/dipole-console/releases";
 
 export type { Feed } from "./feed";
 

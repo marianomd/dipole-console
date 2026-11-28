@@ -4,13 +4,13 @@
 // gathers the parts from the pages and loads them back.
 import { createZip, readZip } from "./zip.ts";
 
-export const FORMAT = "ferrite-codeplug";
+export const FORMAT = "dipole-codeplug";
 /** The format version this Console writes and the newest it reads. */
-export const VERSION = 2;
+export const VERSION = 1;
 /** The most waypoints the radio keeps (GPS-10; 2,032 since layout 3, decision 333). */
 export const WAYPOINTS_MAX = 2032;
 /** The parts, in the order they are written; each is `<part>.json` in the zip. */
-export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf"] as const;
+export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole"] as const;
 export type Part = (typeof PARTS)[number];
 
 /** What the radio said about itself when the file was saved (each only when known). Never its unique ID: codeplugs
@@ -59,7 +59,7 @@ export function readContacts(text: string): ContactsFile {
 export function codeplugName(who: string | undefined, d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const w = (who ?? "").replace(/[^A-Za-z0-9-]/g, "") || "radio";
-  return `${w}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.ferrite`;
+  return `${w}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.dipole`;
 }
 
 /** The radio's fingerprint: SHA-256 over its unique ID's bytes as INFO gives them (12), the first 8 hex digits. */
@@ -92,7 +92,7 @@ export async function buildCodeplug(parts: Parts, m: Manifest): Promise<Blob> {
     entries.push({ name: `${p}.json`, data: text });
   }
   const z = await createZip(entries);
-  return new Blob([z], { type: "application/x-ferrite-codeplug" });
+  return new Blob([z], { type: "application/x-dipole-codeplug" });
 }
 
 /** Whether the bytes start as a zip does (a local file header), not as JSON. */
@@ -116,10 +116,12 @@ export async function readCodeplug(bytes: Uint8Array): Promise<{ manifest: Manif
   } catch {
     throw new Error("not a Ferrite codeplug: its manifest.json isn't JSON");
   }
-  if (m?.format !== FORMAT) throw new Error(`not a Ferrite codeplug: its manifest says format ${JSON.stringify(m?.format)}`);
+  const legacy = (m?.format as string) === "ferrite-codeplug";
+  if (m?.format !== FORMAT && !legacy) throw new Error(`not a Ferrite codeplug: its manifest says format ${JSON.stringify(m?.format)}`);
   if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`not a Ferrite codeplug: format version ${JSON.stringify(m.version)}`);
-  if (m.version > VERSION)
-    throw new Error(`a newer codeplug (format version ${m.version}) than this Console reads (version ${VERSION}): update Ferrite Console to open it`);
+  const maxVersion = legacy ? 2 : VERSION;
+  if (m.version > maxVersion)
+    throw new Error(`a newer codeplug (format version ${m.version}) than this Console reads (version ${maxVersion}): update Dipole Console to open it`);
   const parts: Parts = {};
   // Parts this Console doesn't know (added later without a version change) are left alone.
   for (const p of PARTS) {

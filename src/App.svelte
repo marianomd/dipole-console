@@ -197,7 +197,7 @@
       {/each}
     </nav>
     <div class="side-foot">
-      <a class="guide" href="https://manual.ferritefw.dev" target="_blank" rel="noopener">User guide ↗</a>
+      <a class="guide" href="https://github.com/marianomd/dipole#readme" target="_blank" rel="noopener">User guide ↗</a>
     </div>
   </aside>
 

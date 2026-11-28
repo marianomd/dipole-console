@@ -1,0 +1,23 @@
+<script lang="ts">
+ import {dipole} from "../dipole.svelte";
+ import {radio} from "../radio.svelte";
+ import {WATCH,pathOf,codeOf} from "../dipole";
+ let paths=$state<string[]>([]),opened=false;
+ $effect(()=>{if(dipole.value)paths=dipole.value.shortcuts.map(pathOf);});
+ $effect(()=>{if(radio.phase==="connected"&&!opened){opened=true;void dipole.read();}if(radio.phase!=="connected")opened=false;});
+ function change(i:number,s:string){paths[i]=s;try{if(dipole.value)dipole.value.shortcuts[i]=codeOf(s);dipole.error="";}catch(e){dipole.error=(e as Error).message;}}
+</script>
+<section class="custom" aria-label="Dipole custom settings">
+ <h2>Dipole shortcuts and Zone Watch</h2>
+ <p>Full menu path: 033 = MENU 0 3 3. Quick settings: 1–9. Blank restores the factory action.</p>
+ <button class="btn" disabled={dipole.busy||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.read()}>Read Dipole settings</button>
+ {#if dipole.identity}<p>Dipole {dipole.identity.firmware} · build {dipole.identity.build}</p>{/if}
+ {#if dipole.value}
+  <label>Watch <select aria-label="Dipole Watch" bind:value={dipole.value.watch} disabled={dipole.busy}>{#each WATCH as name,i}<option value={i}>{name}</option>{/each}</select></label>
+  <div class="keys">{#each paths as path,i}<label>LP{i}<input aria-label={`LP${i} menu path`} value={path} placeholder="Factory" disabled={dipole.busy} oninput={e=>change(i,e.currentTarget.value)}/></label>{/each}</div>
+  <button class="btn primary" disabled={dipole.busy||!!dipole.error||!dipole.dirty||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.write()}>Back up and write Dipole settings</button>
+ {/if}
+ {#if dipole.error}<div class="banner">{dipole.error}</div>{/if}
+ {#if dipole.note}<p aria-live="polite">{dipole.note}</p>{/if}
+</section>
+<style>.custom{padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}h2{font-size:18px;margin-top:0}.keys{display:grid;grid-template-columns:repeat(5,minmax(90px,1fr));gap:12px;margin:16px 0}label{display:flex;flex-direction:column;gap:6px}input,select{padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px}p{color:var(--sub);font-size:13px}@media(max-width:900px){.keys{grid-template-columns:repeat(2,minmax(90px,1fr))}}</style>

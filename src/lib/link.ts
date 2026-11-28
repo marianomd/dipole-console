@@ -46,7 +46,7 @@ const twiceOk = (ty: number, payload: Uint8Array) =>
 /** Asked every few hundred ms while Live View runs: logged only when they fail. */
 const quiet = (ty: number) => ty === P.msg.UI || ty === P.msg.STATE;
 
-export const CLIENT_NAME = "Ferrite Console";
+export const CLIENT_NAME = "Dipole Console";
 
 /** The rates Console raises the cable to with High speed on, best first (LINK-13.3, decision 408). */
 export const cableFastRates = (): number[] => P.timing.cable_fast_rates;

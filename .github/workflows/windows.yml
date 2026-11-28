@@ -1,0 +1,65 @@
+name: Dipole Console Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      FERRITE_PRODUCT_NAME: DIPOLE
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: dipole-console-v1.0.0-beta1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: console
+          ref: dipole-console-v1.0.0-beta1
+      - name: Firmware revision
+        id: firmware
+        shell: pwsh
+        run: '"revision=$((Get-Content console/firmware-revision).Trim())" >> $env:GITHUB_OUTPUT'
+      - uses: actions/checkout@v4
+        with:
+          repository: marianomd/dipole
+          ref: ${{ steps.firmware.outputs.revision }}
+          path: ferrite
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99'
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: console
+      - name: Dependencies
+        working-directory: console
+        run: |
+          npm ci
+          cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Core and firmware bundle
+        working-directory: console
+        shell: pwsh
+        run: |
+          cargo test -p ferrite-console-core --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release download dipole-v1.0.0-beta1 --repo marianomd/dipole --dir ../ferrite/target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/bundle-firmware.mjs ../ferrite/target/dipole-1.0.0-beta1.ffw ../ferrite/target/dipole-reader.btf ../ferrite/target/dipole-restorer.btf
+      - name: Build portable application
+        working-directory: console
+        run: npm run tauri -- build --no-bundle
+      - name: Upload verified build
+        working-directory: console
+        shell: pwsh
+        run: |
+          $file = 'dipole-console-1.0.0-beta1-windows-x64.exe'
+          Copy-Item -LiteralPath target/release/ferrite-console-app.exe -Destination $file
+          $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Set-Content SHA256SUMS-windows.txt -Encoding utf8NoBOM
+          gh release upload $env:RELEASE $file SHA256SUMS-windows.txt --repo marianomd/dipole-console

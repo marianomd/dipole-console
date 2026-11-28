@@ -92,7 +92,7 @@
   // where the radio stands against the list
   const radioState = $derived.by(() => {
     if (!connected) return "Connect a radio to put the list on it.";
-    if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update Ferrite.";
+    if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update Dipole.";
     const held = satellites.held;
     if (!held.length) return "The radio holds no satellites yet: Write puts the list on it.";
     const listed = satellites.toWrite;

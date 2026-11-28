@@ -48,9 +48,9 @@ if (ferrite.endsWith(".ffw")) {
   version = `v${JSON.parse(z.subarray(at, at + z.readUInt32LE(18)).toString("utf8")).version}`;
 }
 // The reader's version: Ferrite's for its own reader (built from the same workspace), "hwtest" for the C one.
-const readerVersion = basename(reader).startsWith("ferrite-reader") ? `ferrite-reader ${version}` : "hwtest";
+const readerVersion = /^(ferrite|dipole)-reader/.test(basename(reader)) ? `dipole-reader ${version}` : "hwtest";
 const manifest = { ferrite: { version, ...entry(ferrite) }, reader: { version: readerVersion, ...entry(reader) } };
-if (existsSync(restorer)) manifest.restorer = { version: `ferrite-restorer ${version}`, ...entry(restorer) };
+if (existsSync(restorer)) manifest.restorer = { version: `dipole-restorer ${version}`, ...entry(restorer) };
 writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
 const signed = (e) => (e.minisig || e.file.endsWith(".ffw") ? (e.file.endsWith(".ffw") ? " (its signature inside, if a release)" : " (signed)") : "");
 console.log(

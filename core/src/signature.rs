@@ -1,14 +1,14 @@
-//! Release signatures: Ferrite's CI signs each release image `X.btf` with minisign (Ed25519, minisign's default
-//! prehashed "ED" signatures) into `X.btf.minisig` beside it. The radio can't check a signature, so Console does.
-//!
-//! - A signature that verifies with [`FERRITE_PUBLIC_KEY`]: a Ferrite release; its trusted comment says which.
-//! - A signature that doesn't (another key, a changed image or signature): refused like a failed image check.
-//! - No signature at all: someone's own build (`tools/mkbtf.sh`), allowed and shown as not signed.
+//! Dipole release signatures, verified in Console with the published Dipole minisign key.
+//! The radio bootloader does not verify these signatures. Ferrite's original public key is retained
+//! under its upstream identity; it is not the default trust root for a Dipole installation.
 
 use minisign_verify::{Error, PublicKey, Signature};
 use serde::Serialize;
 
-/// Ferrite's minisign public key (key ID 5B2C47F45817851B), the base64 line of its `.pub` file.
+/// Dipole's release key, matching the base64 line in `dipole-minisign.pub`.
+pub const DIPOLE_PUBLIC_KEY: &str = "RWQdkl9wGXGuDDL6KZGuJrzg5bOL+Qh/Psmvxlazvqhjc9sypOAcJekM";
+
+/// Ferrite's original minisign public key (key ID 5B2C47F45817851B).
 pub const FERRITE_PUBLIC_KEY: &str = "RWQbhRdY9EcsW+Has6GdiIJMPCVPZltho1Lv4lkOpBYls0fxgxZ6Tvai";
 
 /// What the page shows: `signed` (the trusted comment) when it verified, else `error`.
@@ -18,9 +18,9 @@ pub struct SignatureCheck {
     pub error: Option<String>,
 }
 
-/// An image against its `.minisig` text, with Ferrite's key: the trusted comment, or why it doesn't verify.
+/// An image against its `.minisig` text, with Dipole's key: the trusted comment, or why it doesn't verify.
 pub fn verify(image: &[u8], minisig: &str) -> Result<String, String> {
-    verify_with(FERRITE_PUBLIC_KEY, image, minisig)
+    verify_with(DIPOLE_PUBLIC_KEY, image, minisig)
 }
 
 /// [`verify`] as the page takes it.
@@ -37,9 +37,9 @@ pub fn verify_with(public_key: &str, image: &[u8], minisig: &str) -> Result<Stri
     let sig = Signature::decode(minisig).map_err(|_| "the signature file isn't a minisign signature".to_string())?;
     // Legacy (not prehashed) signatures refused: Ferrite's CI uses minisign's default.
     key.verify(image, &sig, false).map_err(|e| match e {
-        Error::UnexpectedKeyId => "the signature is from another key, not Ferrite's".to_string(),
+        Error::UnexpectedKeyId => "the signature is from another key, not Dipole's".to_string(),
         Error::InvalidSignature => "the signature doesn't match this image (the image or its signature was changed)".to_string(),
-        Error::UnexpectedAlgorithm => "a legacy minisign signature: Ferrite's are prehashed (minisign's default)".to_string(),
+        Error::UnexpectedAlgorithm => "a legacy minisign signature: Dipole releases are prehashed (minisign's default)".to_string(),
         e => e.to_string(),
     })?;
     Ok(sig.trusted_comment().to_string())
@@ -94,5 +94,15 @@ mod tests {
     #[test]
     fn not_a_signature_fails() {
         assert!(verify_with(test_key(), IMAGE, "hello").unwrap_err().contains("isn't a minisign signature"));
+    }
+}
+
+#[cfg(test)]
+mod dipole_key_tests {
+    #[test]
+    fn shipped_dipole_key_matches_the_verifier() {
+        let file = include_str!("../../dipole-minisign.pub");
+        assert_eq!(file.lines().last().unwrap(), super::DIPOLE_PUBLIC_KEY);
+        assert!(minisign_verify::PublicKey::from_base64(super::DIPOLE_PUBLIC_KEY).is_ok());
     }
 }

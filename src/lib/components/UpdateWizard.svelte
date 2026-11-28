@@ -41,7 +41,7 @@
 
 <div class="overlay">
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="upd-title">
-    <h2 id="upd-title">Update Ferrite</h2>
+    <h2 id="upd-title">Update Dipole</h2>
     <ol class="steps" aria-label="Steps">
       {#each ["Check", "Update", "Done"] as name, i (name)}
         <li class:on={step === i + 1} class:past={step > i + 1}>{name}</li>

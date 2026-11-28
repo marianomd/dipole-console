@@ -1,42 +1,62 @@
-# Ferrite Console
+# Dipole Console
 
-The companion app for [Ferrite](https://github.com/FerriteFW/ferrite), the free firmware for the [Radtel RT-950 Pro](https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064) (affiliate link: buying through it supports Ferrite at no extra cost to you).
+The companion application for [Dipole](https://github.com/marianomd/dipole), customizable firmware for the
+Radtel RT-950 Pro. Derived from [Ferrite Console](https://github.com/FerriteFW/console), maintained separately
+and not supported by FerriteFW.
 
-> **Status: 0.9, the first public release,** released together with Ferrite 0.9.
+## Download and use
 
-## Start here
+Download **1.0.0-beta1** from [Releases](https://github.com/marianomd/dipole-console/releases).
+The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
+It includes the matching signed Dipole firmware, backup reader and restorer. A programming cable is
+recommended for installation; follow the on-screen bootloader prompts.
 
-1. **Download** from the [Releases page](https://github.com/FerriteFW/console/releases):
-   - **macOS** (Apple silicon and Intel): the `.dmg`, signed and notarized.
-   - **Linux:** the `.AppImage`. Make it executable (`chmod +x`), then run it. For the cable, your user needs to be in the `dialout` group.
-   - **Windows 10 and 11:** the portable `.exe`. No installer: run it from anywhere.
-2. **Connect** the radio by its programming cable, or by Bluetooth once Ferrite is on it.
-3. **Install Ferrite** from the Install page. It backs up the whole radio first, then installs the Ferrite release built into the app.
+This is a beta. Automatic firmware and application update offers are disabled; use the bundled firmware
+or an explicitly selected Dipole `.ffw`. Dipole's release key is separate from Ferrite's. The native
+application, when provided, has its own app identity and does not replace upstream Console.
 
-Help: the [Ferrite Discord](https://discord.gg/fYygBVD2Kx). Bugs: [GitHub issues](https://github.com/FerriteFW/ferrite/issues).
+## Dipole additions
 
-## What it does
+- Dipole identity and firmware release-key verification, with package product matching.
+- **Settings > Dipole shortcuts and Zone Watch:** read/edit all ten LP assignments and all five Watch modes.
+  Enter full menu paths such as **033** for MENU 0 3 3, quick settings **1-9**, or blank for the factory action.
+  Writing first saves a custom-state backup, then reads the result back for verification.
+- Versioned **`.dipole` codeplugs**, including custom LP/Watch settings when read in the Settings page.
+  Existing Ferrite `.ferrite` v1/v2 codeplugs can be imported; new exports use `dipole-codeplug` v1.
+- Correct version comparison for beta/release-candidate versions and final releases.
+- Channel/zone writes report readback failures instead of indicating unverified success.
 
-- **Install and go back:** a whole-radio backup, Ferrite installed, and Back to stock from your backup.
-- **Update:** a newer Ferrite onto a radio already running it. Releases are signed, and Console refuses one that doesn't verify.
-- **Channels and zones:** read, edit, write, with a backup and a list of changes first. CHIRP CSV import and export.
-- **Add channels:** fixed sets (FRS, GMRS, marine, weather, airband and more), repeaters, airports and licensed sites near you, on a map.
-- **Settings:** every menu setting by its number and name.
-- **Live view:** the radio's screen and keys on the computer. Listen to and record what the radio hears (cable).
-- **APRS:** messages, stations heard, a map and the APRS settings.
-- **Satellites:** pick the FM satellites to put on the radio, which predicts their passes itself.
-- **Files:** one `.ferrite` file holds channels, zones, settings, APRS settings and contacts.
+The base tools include channels/zones, settings, APRS, remote screen/keys, cable audio, full SPI backup,
+firmware installation and restoration. Console never keys the transmitter or writes calibration.
 
-Console never keys the radio and never writes its calibration.
+## Back up and return to Ferrite
 
-## For developers
+Before installation, keep the complete firmware `.ffw` for the version currently installed. Read and export
+all desired settings/lists, and save a **fresh full SPI backup**, completing saved-file verification.
+Codeplugs include only the parts read or loaded into Console, including unwritten edits. Visit Settings
+and read **Dipole settings** before saving if custom LP/Watch values must be included.
 
-Building, testing and the code's layout: [DEVELOPING.md](DEVELOPING.md).
+A full SPI backup contains the saved custom state but **does not contain the running MCU firmware**.
+Keep both the firmware package and the verified full backup. This beta retains SPI layout3 and the current
+settings/DPLE/DPLW schemas; renumbering the product does not reset configuration.
 
-## Contributing
+Use the matching original Ferrite Console and the saved official complete Ferrite `.ffw` for an intentional
+return to Ferrite. Restore reviewed configuration/backups when necessary; older writers may discard Dipole
+extensions. **Back to stock** restores the manufacturer's firmware, not Ferrite.
 
-Issues are what help most: bugs, ideas, design suggestions and fixes. We'd rather have an issue than an AI-generated pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
+## Build and validation
 
-## Licence
+Clone this checkout beside the firmware checkout named `ferrite`. `firmware-revision` pins the firmware/core
+commit used for this release. Check out that revision before building; use the toolchains in each repository.
+See [DEVELOPING.md](DEVELOPING.md) for dependencies and build commands. `npm run build:single` creates the
+standalone distribution; `npm run build:app` prepares the native frontend. Normal firmware builds use `tx`,
+not the diagnostic `tx-bench` variant.
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md), copyright 2026 Alex Harvey: free for any noncommercial use.
+Bugs and ideas: [Dipole Console issues](https://github.com/marianomd/dipole-console/issues).
+
+## Attribution and licence
+
+Derived from Ferrite Console. The original [PolyForm Noncommercial 1.0.0 licence](LICENSE.md) and third-party
+notices apply. This is an independent derivative, not an official FerriteFW release.
+
+Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)

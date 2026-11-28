@@ -1,19 +1,13 @@
-# Contributing
+# Contributing to Dipole Console
 
-Issues help Ferrite most: bug reports, ideas, design suggestions and proposed fixes. Please open one on [GitHub issues](https://github.com/FerriteFW/ferrite/issues), or talk it over on the [Discord](https://discord.gg/fYygBVD2Kx) first.
+Report bugs and ideas in [Dipole Console issues](https://github.com/marianomd/dipole-console/issues), including
+Console and firmware version/build, operating system, connection and reproduction steps. This derivative is
+maintained separately; upstream acceptance is not a requirement for Dipole changes.
 
-## Issues: highly appreciated
+Keep changes focused and run the relevant core, unit and browser checks. Protocol/storage changes must define
+formats and supported migrations, preserve unrelated settings/calibration and verify backup and write readback.
+Keep firmware/core dependencies pinned to the reviewed revision recorded in `firmware-revision`.
 
-- **Bugs:** what you did, what happened, what you expected. Add the version from About (MENU 0 9 8) and, for Console, your system.
-- **Ideas and design:** the problem first, then how you'd like it to work. Sketches and screenshots are welcome.
-- **Fixes:** describe the fix in an issue, with code if you have it. We'll build it in.
-
-## Pull requests, and AI-generated ones
-
-We'd rather have an issue than an AI-generated pull request.
-
-- Ferrite is built with our own AI tools, which carry the project's context: the manual (the spec), the decision log, the tests and the hardware notes.
-- A pull request from a tool without that context is hard to review and tends to miss why things are the way they are.
-- The same idea as an issue gets in faster, and you're credited for it.
-
-**Pull requests aren't accepted yet.** Code contributions will need a contributor licence agreement (CLA), which isn't ready. Until then, please open an issue: that's the fastest way in.
+Retain the original licence, required notices and third-party attribution. Do not commit private signing keys,
+radio backups, real PINs or radio-specific personal data. Synthetic test fixtures must remain distinguishable
+from device dumps. Upstream contributions are optional and follow that project's own process.

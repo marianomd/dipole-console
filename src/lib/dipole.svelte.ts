@@ -1,0 +1,36 @@
+import { radio } from "./radio.svelte";
+import { P } from "./core";
+import { RadioError } from "./link";
+import { saveAs } from "./download";
+import { DIPOLE_RECORD, identity, decode, encode, backup, restore, type Custom, type Identity } from "./dipole";
+
+export async function readCustom(): Promise<Custom | null> {
+  const link=radio.connectedLink;if(!link)throw new Error("Connect to the radio first");
+  try { const b=await link.readRecord(DIPOLE_RECORD,0);return b?decode(b):null; }
+  catch(e){ if(e instanceof RadioError && [2,3].includes(e.status))return null;throw e; }
+}
+class DipoleSettings {
+  value=$state<Custom|null>(null);base=$state<Custom|null>(null);identity=$state<Identity|null>(null);
+  busy=$state(false);error=$state("");note=$state("");
+  get dirty(){return JSON.stringify(this.value)!==JSON.stringify(this.base);}
+  async read(){this.busy=true;this.error="";try{
+    const link=radio.connectedLink;if(!link)throw new Error("Connect to the radio first");
+    const b=await link.readRecord(DIPOLE_RECORD,1);if(!b)throw new Error("Dipole API not available on this firmware");
+    this.identity=identity(b);const v=await readCustom();this.base=v;this.value=v?structuredClone(v):null;
+    this.note="Read from radio";
+  }catch(e){this.error=(e as Error).message;}finally{this.busy=false;}}
+  load(s:string){try{this.value=restore(s);this.note="Opened file; changes are not written";this.error="";return true;}catch(e){this.error=(e as Error).message;return false;}}
+  text(){return this.value?backup(this.value):null;}
+  async write(){this.busy=true;this.error="";radio.busy="Writing Dipole settings";try{
+    const link=radio.connectedLink;if(!link||!this.value)throw new Error("Read Dipole settings first");
+    const id=await link.readRecord(DIPOLE_RECORD,1);if(!id)throw new Error("Dipole API not available");identity(id);
+    const before=await readCustom();if(!before)throw new Error("Dipole settings unavailable");
+    const saved=await saveAs(`dipole-custom-backup-${Date.now()}.json`,new Blob([backup(before)],{type:"application/json"}));
+    if(!saved){this.note="Cancelled; radio unchanged";return;}
+    const want=encode(this.value);
+    await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,0,0,0,0,want.length,0,...want]));
+    const back=await readCustom();if(!back||!encode(back).every((x,i)=>x===want[i]))throw new Error("Readback differs; keep the backup");
+    this.base=back;this.value=structuredClone(back);this.note="Written and readback verified";
+  }catch(e){this.error=(e as Error).message;}finally{this.busy=false;radio.busy="";}}
+}
+export const dipole = new DipoleSettings();

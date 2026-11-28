@@ -94,7 +94,7 @@ function readBackDiff(back: ChannelSet, want: ChannelSet): string {
   const by = <T extends { number: number }>(xs: T[]) => new Map(xs.map((x) => [x.number, x]));
   for (const [what, a, b] of [["zone", by(back.zones), by(want.zones)], ["channel", by(back.channels), by(want.channels)]] as const) {
     const nums = [...new Set([...a.keys(), ...b.keys()])].sort((x, y) => x - y);
-    const bad = nums.filter((n) => JSON.stringify(a.get(n)) !== JSON.stringify(b.get(n)));
+    const bad = nums.filter((n) => !sameJson(a.get(n), b.get(n)));
     if (bad.length) out.push(`${bad.length} ${what}s: ${bad.slice(0, 12).map((n) => `${n} (${fields(a.get(n) as never, b.get(n) as never)})`).join("; ")}`);
   }
   return out.join(" | ") || "(no record differs: the order or a field Console adds)";
@@ -253,6 +253,9 @@ class Channels {
           ? { label: `Reading channels: ${got} of ${info.channels}`, done: got, total: info.channels }
           : { label: `Reading channels: at ${Math.min(at, max)} of ${max}`, done: at, total: max };
       });
+      if (cmap.size !== info.channels) {
+        throw new Error(`Incomplete channel read: received ${cmap.size} of ${info.channels} channels reported by the radio. Nothing from this read will replace the table.`);
+      }
       const zones: Uint8Array[] = [];
       for (let i = 0; i < info.zones; i++) {
         const r = zmap.get(i);
@@ -261,6 +264,9 @@ class Channels {
       }
       const chans = [...cmap.entries()].sort((x, y) => x[0] - y[0]).map(([, r]) => r);
       const { set, bad } = decodeSet(zones, chans);
+      if (set.channels.length !== info.channels) {
+        throw new Error(`Only ${set.channels.length} of ${info.channels} channel records could be decoded. ${bad.join(". ")}`);
+      }
       this.notes = bad;
       // LINK-53: positions. A read lists only the channels that have one.
       this.progress = { label: "Reading positions…", done: 0, total: 0 };
@@ -510,14 +516,16 @@ class Channels {
       if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
       else debugLog("write: read back matches");
       if (backPresets) this.basePresets = backPresets;
-      if (!error) {
+      if (verified) {
         this.table = clone(back);
         this.home = backHome;
         if (backPresets) this.presets = clone(backPresets);
         this.history = [];
         this.restored = 0;
       }
-      this.source = `Written to ${radio.label} and read back at ${new Date().toLocaleTimeString()}`;
+      this.source = verified
+        ? `Written to ${radio.label} and read back at ${new Date().toLocaleTimeString()}`
+        : `Write not verified: ${radio.label} read back at ${new Date().toLocaleTimeString()}; your edits are kept`;
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }

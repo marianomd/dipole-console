@@ -14,7 +14,7 @@
   const bridge = bridgeEnabled();
 
   const avail = $derived(radio.available());
-  // The release bundled with this Console (or a newer one online, UPD-25): a radio on an older Ferrite gets a gentle
+  // The release bundled with this Console (or a newer one online, UPD-25): a radio on an older Dipole gets a gentle
   // pointer to the Update tab.
   void firmware.loadBundled();
   void appUpdate.check(); // UPD-26
@@ -66,7 +66,7 @@
         >{[radio.info.callsign || "no callsign", radio.info.firmware, radio.info.build?.name, radio.kind === "cable" && radio.baud ? `${radio.baud} baud` : ""].filter(Boolean).join(" · ")}</span
       >
       {#if newer}
-        <a class="newer" href="#/firmware" data-k="newer" title="Ferrite {newer} is out. Update the radio from the Update tab: your channels and settings stay."
+        <a class="newer" href="#/firmware" data-k="newer" title="Dipole {newer} is out. Update the radio from the Update tab: your channels and settings stay."
           >{newer} available</a
         >
       {/if}

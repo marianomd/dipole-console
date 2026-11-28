@@ -120,13 +120,14 @@
       {:else}
         {#if w.error}
           <p class="err">Stopped after {w.written} of {writeCount(w)}: {w.error}</p>
-          <p class="sub">The table keeps your edits; the radio's set has been read again, so Write shows what is left.</p>
+          <p class="sub">The table keeps your edits. Write reads the radio again before showing what is left.</p>
         {:else if w.verified}
           <p class="ok">
             Written: {writeCount(w)} {writeCount(w) === 1 ? "change" : "changes"}. Read back: the radio holds the table.
           </p>
         {:else}
-          <p class="note">Written, but the read back differs from the table: the table now shows what the radio holds.</p>
+          <p class="note">Write could not be verified: the radio's channels, zones or settings differ from the table.</p>
+          <p class="sub">The table keeps your edits. Review the changes and try Write again to compare them with the radio.</p>
         {/if}
         <div class="actions"><button class="btn primary" onclick={() => channels.closeWrite()}>Close</button></div>
       {/if}

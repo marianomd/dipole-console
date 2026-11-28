@@ -4,6 +4,8 @@
 // one file; Open… loads each part a file holds into its page as unwritten changes (Write to radio, per page, puts
 // it on the radio). The older per-page `-backup.json` files still open, each into its own page. In the desktop app
 // the file goes through the native save dialog (the shell's `save_file`); in a browser it downloads.
+import { dipole, readCustom } from "./dipole.svelte";
+import { backup as customBackup } from "./dipole";
 import { saveAs } from "./download";
 import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
@@ -56,6 +58,7 @@ export function gather(saved: string): Parts {
   }
   // The owner's lists (LINK-54 – LINK-56): when read or opened, with their unwritten changes.
   for (const k of ["quick", "waypoints", "dtmf"] as const) if (lists[k].any) parts[k] = lists[k].text(saved, r);
+  if (dipole.value) parts.dipole = dipole.text()!;
   return parts;
 }
 
@@ -89,6 +92,8 @@ export async function backUp(part: "channels" | "settings" | "aprs" | ListKey): 
   } else if (part === "settings") {
     const { record, extras } = await settings.readRadio();
     text = settingsCodeplugPart(record, extras, saved, r);
+    const custom = await readCustom();
+    if (custom) return saveParts({ settings: text, dipole: customBackup(custom) }, "Backed up");
   } else if (part === "quick" || part === "waypoints" || part === "dtmf") {
     const l = lists[part];
     text = l.fileText(await l.readRadio(), saved, r);
@@ -108,6 +113,7 @@ const PART_NAME: Record<Part, string> = {
   quick: "quick messages",
   waypoints: "waypoints",
   dtmf: "DTMF memories",
+  dipole: "Dipole shortcuts and Watch",
 };
 
 function list(order: readonly Part[], parts: Parts): string {
@@ -150,6 +156,7 @@ function list(order: readonly Part[], parts: Parts): string {
 /** One part into its page as unwritten changes: "" when loaded, else why not. */
 function loadPart(p: Part, text: string, from: string): string {
   switch (p) {
+    case "dipole": return dipole.load(text) ? "" : dipole.error;
     case "channels":
       return channels.loadFile(text, from) ? "" : channels.error;
     case "presets":
@@ -176,6 +183,7 @@ function loadPart(p: Part, text: string, from: string): string {
 function partOf(text: string): Part | null {
   try {
     const f = JSON.parse(text)?.format;
+    if (f === "dipole-custom-settings") return "dipole";
     return f === "ferrite-console-channels"
       ? "channels"
       : f === "ferrite-console-settings"
@@ -244,4 +252,4 @@ export async function picked(e: Event): Promise<{ name: string; bytes: Uint8Arra
 }
 
 /** What Open… accepts (".json" first: the old backups, and the e2e tests' selectors). */
-export const OPEN_ACCEPT = ".json,.ferrite,application/json,application/zip";
+export const OPEN_ACCEPT = ".json,.dipole,.ferrite,application/json,application/zip";

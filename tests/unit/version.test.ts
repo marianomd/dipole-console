@@ -23,3 +23,12 @@ test("version: an unreadable version never asks for an update", () => {
   assert.equal(olderThan("v0.8.3", ""), false);
   assert.equal(olderThan("v0.8", "v0.8.4"), false);
 });
+
+test("Dipole prereleases sort before final; metadata is ignored",()=>{
+ assert.equal(olderThan("1.0.0-beta1","1.0.0-beta2"),true);
+ assert.equal(olderThan("1.0.0-beta2","1.0.0-rc1"),true);
+ assert.equal(olderThan("1.0.0-rc1","1.0.0"),true);
+ assert.equal(olderThan("1.0.0","1.0.0-rc1"),false);
+ assert.equal(olderThan("1.0.0+gaaaa","1.0.0+gbbbb"),false);
+ assert.equal(olderThan("1.0.0-beta.9","1.0.0-beta.10"),true);
+});

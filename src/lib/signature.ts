@@ -1,6 +1,5 @@
-// Release signatures (core/src/signature.rs): Ferrite's CI signs each release image X.btf into X.btf.minisig. A
-// signature that verifies with Ferrite's key is a release; one that doesn't is refused like a failed image check;
-// no signature is someone's own build (tools/mkbtf.sh), allowed and shown as not signed.
+// Release signatures are verified with Dipole's public key by the Rust core.
+// Untrusted signatures are refused; unsigned local builds require the explicit developer option.
 import { signatureCheck } from "./core";
 
 export type Signed = { kind: "signed"; comment: string } | { kind: "unsigned" } | { kind: "bad"; error: string };
@@ -14,8 +13,8 @@ export function signatureOf(image: Uint8Array, minisig: string | null): Signed {
 
 /** What the page says about it. */
 export function signatureText(s: Signed): string {
-  if (s.kind === "signed") return `Signed by Ferrite: ${s.comment}`;
-  if (s.kind === "unsigned") return "Not signed: not a Ferrite release";
+  if (s.kind === "signed") return `Signed by Dipole: ${s.comment}`;
+  if (s.kind === "unsigned") return "Not signed: not a signed Dipole release";
   return `Bad signature: ${s.error}. Console won't use this image.`;
 }
 

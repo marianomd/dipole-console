@@ -27,7 +27,7 @@
             ? 2
             : 1,
   );
-  /** Console's usual connection (the top bar) holds the radio: it runs Ferrite already. */
+  /** Console's usual connection (the top bar) holds the radio: it runs Dipole already. */
   const elsewhere = $derived(!I.connected && radio.phase !== "idle" && radio.phase !== "updating");
   const cableOk = $derived(radio.available().cable === true);
 
@@ -72,7 +72,7 @@
 {#snippet connect(again: boolean, cancel: boolean)}
   {#if elsewhere}
     <div class="note" role="status">
-      <p><strong>This radio already runs Ferrite: use Update.</strong> Console is connected to it through the top bar.</p>
+      <p><strong>This radio already runs Dipole: use Update.</strong> Console is connected to it through the top bar.</p>
       <div class="row">
         <button class="btn quiet" onclick={() => radio.disconnect()}>Disconnect</button>
         <button class="btn primary" onclick={toUpdate}>Go to Update</button>
@@ -110,7 +110,7 @@
 <div class="overlay">
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="inst-title">
     <div class="top">
-      <h2 id="inst-title">Install Ferrite</h2>
+      <h2 id="inst-title">Install Dipole</h2>
       {#if !I.running}<button class="btn quiet x" aria-label="Close" onclick={close}>✕</button>{/if}
     </div>
     <ol class="steps" aria-label="Steps">
@@ -122,7 +122,7 @@
     {#if step === 1}
       <h3>Connect the radio</h3>
       <ul class="notes">
-        <li>Ferrite runs on the Radtel RT-950 Pro, and radios built on the same hardware.</li>
+        <li>Dipole runs on the Radtel RT-950 Pro, and radios built on the same hardware.</li>
         <li>Plug in the programming cable and turn the radio on. It can still run its stock firmware: that's what Install is for.</li>
         <li>Console first backs up the radio's whole flash. Nothing is written until you have saved that file.</li>
       </ul>
@@ -169,7 +169,7 @@
               <button class="btn quiet" onclick={async () => (iconsNote = (await I.saveIcons()) ? "Saved." : "")}>Save them as a file…</button>
               {iconsNote}
             {:else}
-              not stock's: an earlier Ferrite install wrote over them (Back to stock needs them from a file)
+              not stock's: an earlier Dipole install wrote over them (Back to stock needs them from a file)
             {/if}
           </dd>
           <dt>Checked</dt>
@@ -181,7 +181,7 @@
         </dl>
         {#if I.check.pending_update}
           <div class="note warn-box" role="alert">
-            A stock phone or Bluetooth update is waiting in this radio. Ferrite can't be installed over it. Keep this backup, let stock finish or clear that update, then back up again.
+            A stock phone or Bluetooth update is waiting in this radio. Dipole can't be installed over it. Keep this backup, let stock finish or clear that update, then back up again.
           </div>
         {/if}
         <div class="save" role="group" aria-label="Save the backup">
@@ -202,13 +202,13 @@
     {:else if step === 3}
       <h3>SSB receive (optional)</h3>
       <p class="good" data-k="saved">Backup saved: {I.savedWhere}</p>
-      <p>USB, LSB and CW need a patch that only the stock firmware carries. Drop in your own stock .BTF (from the radio maker's website) and Console takes the patch from it, here on this computer. Without it, Ferrite installs and those modes stay hidden.</p>
+      <p>USB, LSB and CW need a patch that only the stock firmware carries. Drop in your own stock .BTF (from the radio maker's website) and Console takes the patch from it, here on this computer. Without it, Dipole installs and those modes stay hidden.</p>
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={dropped}>
         <input type="file" accept=".btf,.BTF" hidden aria-label="Stock firmware file" onchange={picked} />
         {I.stock ? I.stock.name : "Drop your stock .BTF here, or click to choose"}
       </label>
       {#if I.ssb}
-        <p class="good" data-k="ssb">SSB patch found: {I.ssb.records} records, {I.ssb.known ? "the known stock patch" : "not one Ferrite knows (the radio asks before storing it)"}.</p>
+        <p class="good" data-k="ssb">SSB patch found: {I.ssb.records} records, {I.ssb.known ? "the known stock patch" : "not one Dipole knows (the radio asks before storing it)"}.</p>
       {:else if I.ssbError}
         <p class="warn">{I.ssbError}</p>
       {/if}
@@ -226,7 +226,7 @@
     {:else if step === 4}
       <h3>Ready to install</h3>
       {#if I.ferrite && I.ferriteCheck}
-        <p><span data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"}</span>{#if I.ferriteSource === "bundled"}<span class="sub">, included with Console, checksum checked</span>{:else}<span class="sub">, from {I.ferrite.name}</span>{/if}{#if I.ssb}<span class="sub">, with your SSB patch</span>{/if}</p>
+        <p><span data-k="release">Dipole {I.ferriteCheck.version ?? "(no version)"}</span>{#if I.ferriteSource === "bundled"}<span class="sub">, included with Console, checksum checked</span>{:else}<span class="sub">, from {I.ferrite.name}</span>{/if}{#if I.ssb}<span class="sub">, with your SSB patch</span>{/if}</p>
         <!-- A bad signature is also in the image's problems (the install block says it). -->
         {#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}
           <p class="sub" data-k="signature">{signatureText(I.ferriteSignature)}</p>
@@ -241,7 +241,7 @@
           <ul class="notes">
             <li>About a minute. Keep the cable in and don't transmit.</li>
             <li>Calibration and the bootloader's update area are never written.</li>
-            <li>Ferrite then starts, sets up its storage and opens its first-run setup.</li>
+            <li>Dipole then starts, sets up its storage and opens its first-run setup.</li>
           </ul>
         {/if}
         {#if elsewhere}{@render connect(true, false)}{/if}
@@ -249,7 +249,7 @@
           <button class="btn quiet back" onclick={() => (ssbPast = false)}>Back</button>
           <button class="btn" onclick={close}>Cancel</button>
           {#if I.connected || elsewhere}
-            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>Install Ferrite</button>
+            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>Install Dipole</button>
           {:else}
             <!-- The cable was let go (unplugged, or the wizard closed): connect again here, then Install. -->
             {#if bridge}<button class="btn" disabled={radio.phase !== "idle"} onclick={() => I.connect("bridge")}>Bridge</button>{/if}
@@ -266,7 +266,7 @@
           <p><strong>What to do now</strong></p>
           <ul class="notes">
             <li>The radio is most likely waiting in its bootloader (a blank screen). That's safe: calibration and your backup are untouched.</li>
-            <li>Keep the cable in and press Try again: Console sends Ferrite again.</li>
+            <li>Keep the cable in and press Try again: Console sends Dipole again.</li>
             <li>If the radio doesn't answer, turn it off, hold the two lower side keys and turn it on, then try again.</li>
           </ul>
           {#if I.connected}
@@ -284,13 +284,13 @@
     {:else}
       <div class="done" role="region" aria-label="Installed">
         <p class="big">Done</p>
-        <p>{I.installed ? `The radio runs Ferrite ${I.installed}.` : "The radio restarts into Ferrite. Finish the setup on the radio."}</p>
+        <p>{I.installed ? `The radio runs Dipole ${I.installed}.` : "The radio restarts into Dipole. Finish the setup on the radio."}</p>
         {#if radio.phase === "connected"}<p class="sub">Console is connected to it as usual.</p>{/if}
       </div>
       <ul class="notes">
         <li>Finish the first-run setup on the radio.</li>
         <li>Keep your backup file safe. It's the way back (Firmware › Back to stock).</li>
-        <li>The user guide covers every screen and key: <a href="https://manual.ferritefw.dev" target="_blank" rel="noopener">manual.ferritefw.dev ↗</a></li>
+        <li>The user guide covers every screen and key: <a href="https://github.com/marianomd/dipole#readme" target="_blank" rel="noopener">manual.ferritefw.dev ↗</a></li>
       </ul>
       <div class="row">
         <button class="btn" onclick={close}>Close</button>

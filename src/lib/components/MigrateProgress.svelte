@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Finish the update's progress and outcome (migrate.svelte.ts), shown in its own dialog and inside Update Ferrite:
+  // Finish the update's progress and outcome (migrate.svelte.ts), shown in its own dialog and inside Update Dipole:
   // the step in words, a bar with the time left, then what moved and the notes (zones split at 256, CHAN-35).
   import { etaText } from "../eta";
   import { migrate } from "../migrate.svelte";

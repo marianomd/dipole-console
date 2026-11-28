@@ -2,6 +2,8 @@
   // Radio Settings: the radio-wide settings record, grouped and named as the radio's menu (MENU 0) shows it, edited
   // with the menu's own choices, and written back after a backup file and a diff. The menu, its values and its
   // checks are ferrite's own (the core runs its App); nothing here knows a setting by name.
+  import DipoleSettings from "../components/DipoleSettings.svelte";
+  import { dipole } from "../dipole.svelte";
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import SettingRows from "../components/SettingRows.svelte";
   import { settings } from "../settings.svelte";
@@ -25,7 +27,7 @@
       .map((g) => ({
         ...g,
         items: g.items.filter(
-          (i) => !q || `${i.path} ${i.name} ${i.sub} ${i.value} ${g.name}`.toLowerCase().includes(q),
+          (i) => (!dipole.identity || i.path !== "0 1 1") && (!q || `${i.path} ${i.name} ${i.sub} ${i.value} ${g.name}`.toLowerCase().includes(q)),
         ),
       }))
       .filter((g) => g.items.length || (!q && g.note));
@@ -118,6 +120,7 @@
   {#if notice}<div class="banner ok" aria-live="polite">{notice} <button class="x" aria-label="Dismiss" onclick={() => (notice = "")}>✕</button></div>{/if}
   {#each view?.notes ?? [] as n, i (i)}<div class="banner warn">{n}</div>{/each}
 
+  <DipoleSettings />
   {#if view}
     <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)} />
   {/if}

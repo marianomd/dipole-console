@@ -46,6 +46,8 @@ pub struct FileEntry {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Manifest {
+    #[serde(default)]
+    pub product: Option<String>,
     pub format: String,
     pub build: String,
     pub version: String,
@@ -175,9 +177,13 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Checks a `.ffw` with Ferrite's release key ([`read_with`]).
+/// Checks a Dipole `.ffw` with its release key and authenticated product identity.
 pub fn read(b: &[u8], dev_unsigned: bool) -> Result<Ffw, Vec<String>> {
-    read_with(crate::signature::FERRITE_PUBLIC_KEY, b, dev_unsigned)
+    let checked = read_with(crate::signature::DIPOLE_PUBLIC_KEY, b, dev_unsigned)?;
+    if checked.manifest.product.as_deref() != Some("dipole") {
+        return Err(vec!["This update is not identified as Dipole. Use the matching upstream Console for an intentional return to Ferrite.".into()]);
+    }
+    Ok(checked)
 }
 
 /// Everything an installer checks before writing anything (UPD-21, UPD-24); the problems, one each, if any.
@@ -196,7 +202,7 @@ pub fn read_with(key: &str, b: &[u8], dev_unsigned: bool) -> Result<Ffw, Vec<Str
     let mut signed = None;
     match get("manifest.minisig") {
         None if !dev_unsigned => problems.push(
-            "unsigned: only a release signed with Ferrite's key installs; a local build needs the developer option (Allow unsigned files)".into(),
+            "unsigned: only a release signed with Dipole's key installs; a local build needs the developer option (Allow unsigned files)".into(),
         ),
         None => {}
         Some(sig) => match std::str::from_utf8(sig).map_err(|_| "manifest.minisig isn't text".to_string()).and_then(|s| crate::signature::verify_with(key, mbytes, s)) {

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
-  // Ferrite, over the cable. The checks and the
+  // Tools › Firmware Update: a Dipole update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
+  // Dipole, over the cable. The checks and the
   // bootloader's frames are the core's (tools/btf.py and tools/flash.py, ported); the flow is firmware.svelte.ts.
   import { firmware } from "../firmware.svelte";
   import { radio } from "../radio.svelte";
@@ -47,7 +47,7 @@
 
 <div class="page">
   <section class="card intro">
-    <h1>Update Ferrite</h1>
+    <h1>Update Dipole</h1>
     <dl class="facts">
       <dt>Your radio</dt>
       <dd data-k="now">{connected ? mine || "?" : "not connected"}</dd>
@@ -55,7 +55,7 @@
       <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}</dd>
     </dl>
     {#if firmware.needsConsole}
-      <p class="sub" data-k="needs-console">Ferrite {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
+      <p class="sub" data-k="needs-console">Dipole {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
     {/if}
     <div class="row">
       <button class="btn primary" disabled={!latest || (!!check && !ok)} onclick={() => (wizard = true)}>{current ? "Install again…" : "Update…"}</button>
@@ -75,7 +75,7 @@
       {/if}
     </div>
     <p class="sub hint">A .ffw (a release: the firmware and its SPI parts, signed inside) installs whole. A bare .btf: pick its .minisig with it. Update then installs this file.</p>
-    <label class="opt"><input type="checkbox" checked={firmware.devUnsigned} disabled={firmware.running} onchange={(e) => firmware.setDevUnsigned((e.currentTarget as HTMLInputElement).checked)} aria-label="Allow unsigned files" /> Allow unsigned files (developer: your own builds of Ferrite)</label>
+    <label class="opt"><input type="checkbox" checked={firmware.devUnsigned} disabled={firmware.running} onchange={(e) => firmware.setDevUnsigned((e.currentTarget as HTMLInputElement).checked)} aria-label="Allow unsigned files" /> Allow unsigned files (developer: your own builds of Dipole)</label>
     {#if check}
       <dl class="facts" aria-label="File checks">
         <dt>Version</dt>

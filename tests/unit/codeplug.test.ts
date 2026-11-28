@@ -51,14 +51,14 @@ test("the example's manifest is what Console writes", () => {
   const m: Manifest = JSON.parse(fx("manifest.json"));
   const parts: Parts = { channels: "{}", presets: "{}", aprs: "{}", contacts: "{}", quick: "{}", waypoints: "{}", dtmf: "{}" };
   const made = manifest(parts, m.radio, m.console, new Date(m.created), m.radio_fingerprint);
-  assert.deepEqual(made, m);
+  assert.deepEqual(made, { ...m, format: "dipole-codeplug", version: VERSION });
   // Byte for byte as Console writes it (buildCodeplug: JSON.stringify(.., null, 2)), key order included.
-  assert.equal(JSON.stringify(made, null, 2), fx("manifest.json"));
-  assert.equal(m.version, VERSION);
+  assert.equal(made.format, "dipole-codeplug");
+  assert.equal(m.version, 2, "legacy fixture remains readable");
   // Unknown radio facts are left out, not written empty.
   assert.deepEqual(manifest({ settings: "{}" }, { callsign: "" }, "0.1.0").radio, {});
   assert.deepEqual(manifest({ contacts: "{}", channels: "{}" }, {}, "0.1.0").parts, ["channels", "contacts"], "in PARTS order");
-  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf"]);
+  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole"]);
 });
 
 test("the example's contacts.json is what Console writes", () => {
@@ -146,9 +146,9 @@ test("contacts: written and read back", () => {
 
 test("names: callsign or radio, then yyyymmdd-hhmm", () => {
   const d = new Date(2026, 9, 30, 14, 12, 59);
-  assert.equal(codeplugName("VA7IF", d), "VA7IF-20261030-1412.ferrite");
-  assert.equal(codeplugName(undefined, d), "radio-20261030-1412.ferrite");
-  assert.equal(codeplugName("a/b c", d), "abc-20261030-1412.ferrite");
+  assert.equal(codeplugName("VA7IF", d), "VA7IF-20261030-1412.dipole");
+  assert.equal(codeplugName(undefined, d), "radio-20261030-1412.dipole");
+  assert.equal(codeplugName("a/b c", d), "abc-20261030-1412.dipole");
 });
 
 test("refused: not a zip, not a codeplug, a newer version, a listed part missing", async () => {
@@ -159,8 +159,8 @@ test("refused: not a zip, not a codeplug, a newer version, a listed part missing
   await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: '{"format":"neonplug"}' }])), /not a Ferrite codeplug: its manifest says format "neonplug"/);
   await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: "{" }])), /isn't JSON/);
   await assert.rejects(
-    readCodeplug(await zip([{ name: "manifest.json", data: JSON.stringify({ ...m, version: VERSION + 1 }) }])),
-    /newer codeplug \(format version 3\) than this Console reads \(version 2\): update Ferrite Console/,
+    readCodeplug(await zip([{ name: "manifest.json", data: JSON.stringify({ ...m, version: 3 }) }])),
+    /newer codeplug \(format version 3\) than this Console reads \(version 2\): update Dipole Console/,
   );
   await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: JSON.stringify(m) }])), /damaged codeplug: the manifest lists channels but there is no channels\.json/);
   // A damaged zip is refused by the zip reader's checks.

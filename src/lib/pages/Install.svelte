@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Firmware › Install: a radio on Radtel's firmware to Ferrite (decision 261). The steps are the wizard
+  // Firmware › Install: a radio on Radtel's firmware to Dipole (decision 261). The steps are the wizard
   // (InstallWizard.svelte), the flow install.svelte.ts; here only the start and the images under Advanced.
   // `#install` (focus) opens the wizard at once. Back to stock is its own tab (Restore.svelte).
   import { install as I } from "../install.svelte";
@@ -34,25 +34,25 @@
 
 <div class="page">
   <section class="card intro">
-    <h1>Install Ferrite</h1>
+    <h1>Install Dipole</h1>
     <p>For the Radtel RT-950 Pro, and radios built on the same hardware.</p>
-    <p>Takes a radio still on its stock firmware to Ferrite over the programming cable: Console backs up the whole radio first, and nothing is written until you have saved that backup.</p>
+    <p>Takes a radio still on its stock firmware to Dipole over the programming cable: Console backs up the whole radio first, and nothing is written until you have saved that backup.</p>
     <div class="row">
       <button class="btn primary" onclick={() => (wizard = true)}>{started && I.installStep !== "done" ? "Continue install…" : "Start install…"}</button>
     </div>
-    <p class="sub">Already on Ferrite? Use the <a href="#/firmware">Update</a> tab. To take Ferrite off a radio, see <a href="#/restore">Back to stock</a>.</p>
+    <p class="sub">Already on Dipole? Use the <a href="#/firmware">Update</a> tab. To take Dipole off a radio, see <a href="#/restore">Back to stock</a>.</p>
   </section>
 
   <details class="card advanced">
     <summary>Advanced</summary>
     <div class="adv">
       <div>
-        <h3>Ferrite image</h3>
+        <h3>Dipole image</h3>
         <p class="sub">Use a file instead of the release included with Console: a .ffw (the firmware and its SPI parts, signed inside), or a .btf with its .minisig.</p>
-        <label class="btn">Use a file…<input type="file" accept=".ffw,.FFW,.btf,.BTF,.minisig" multiple hidden aria-label="Ferrite file" onchange={(e) => picked("ferrite", e)} /></label>
-        <label class="sub opt"><input type="checkbox" checked={devOpts.allowUnsigned} onchange={(e) => { devOpts.allowUnsigned = (e.currentTarget as HTMLInputElement).checked; I.recheckFerrite(); }} aria-label="Allow unsigned files" /> Allow unsigned files (developer: your own builds of Ferrite)</label>
+        <label class="btn">Use a file…<input type="file" accept=".ffw,.FFW,.btf,.BTF,.minisig" multiple hidden aria-label="Dipole file" onchange={(e) => picked("ferrite", e)} /></label>
+        <label class="sub opt"><input type="checkbox" checked={devOpts.allowUnsigned} onchange={(e) => { devOpts.allowUnsigned = (e.currentTarget as HTMLInputElement).checked; I.recheckFerrite(); }} aria-label="Allow unsigned files" /> Allow unsigned files (developer: your own builds of Dipole)</label>
         {#if I.ferrite && I.ferriteCheck}
-          <p class="sub" data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"} ({I.ferriteSource === "bundled" ? "included" : I.ferrite.name}){#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}. {signatureText(I.ferriteSignature)}{/if}{#if I.ferriteFfw?.parts.length}. SPI parts: {I.ferriteFfw.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}{/if}</p>
+          <p class="sub" data-k="release">Dipole {I.ferriteCheck.version ?? "(no version)"} ({I.ferriteSource === "bundled" ? "included" : I.ferrite.name}){#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}. {signatureText(I.ferriteSignature)}{/if}{#if I.ferriteFfw?.parts.length}. SPI parts: {I.ferriteFfw.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}{/if}</p>
         {:else if I.releaseError}
           <p class="warn">{I.releaseError}</p>
         {/if}

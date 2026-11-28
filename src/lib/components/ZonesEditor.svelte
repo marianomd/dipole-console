@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Zones tab (NeonPlug's zone editor, in Ferrite's model): the zones on the left (a new one named at the top),
+  // The Zones tab (NeonPlug's zone editor, in Dipole's model): the zones on the left (a new one named at the top),
   // the chosen zone on the right: its name and settings, its channels in order with ▲ ▼ ✕, and every other channel
   // to bring in. A channel is in one zone at most, so bringing one in moves it from its zone. A zone's order is its
   // channels' numbers: ▲ ▼ swap a channel's number with its neighbour's in the zone, so the radio's order changes

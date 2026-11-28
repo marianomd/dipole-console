@@ -60,6 +60,7 @@ fn probes() -> [Vec<u8>; 2] {
     b[END..END + 3].copy_from_slice(&[2, 3, 1]);
     b[ferrite_app::link::APRS_REPLY_AT] = 1; // auto reply on (APRS-57, 0.8.2)
     b[ferrite_app::link::APRS_TEXT_AT] = 3; // the beacon text every 8th beacon (APRS-50.1, 0.8.5)
+    b[ferrite_app::link::APRS_RETRIES_AT] = ferrite_app::aprs::RETRIES_DEFAULT;
     [a, b]
 }
 
@@ -464,6 +465,9 @@ pub fn restore(text: &str) -> Result<(Vec<u8>, Backup), String> {
     // default (APRS-50.1).
     if rec.len() == ferrite_app::link::APRS_TEXT_AT {
         rec.push(0);
+    }
+    if rec.len() == ferrite_app::link::APRS_RETRIES_AT {
+        rec.push(ferrite_app::aprs::RETRIES_DEFAULT);
     }
     Ok((rec, b))
 }
