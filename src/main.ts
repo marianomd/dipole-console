@@ -21,7 +21,7 @@ if (isTauri()) {
     true,
   );
 }
-import logo from "@ferrite/assets/logo/ferrite-icon.svg?url";
+import logo from "./lib/dipole-icon.svg?url";
 
 const icon = document.createElement("link");
 icon.rel = "icon";

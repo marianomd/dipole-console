@@ -34,7 +34,7 @@
 <div class="page">
   <section class="card" aria-label="Back to stock">
     <h1>Back to stock</h1>
-    <p>For a radio that should go back to its stock firmware. Console writes your backup back (never calibration or the update area), then installs your stock firmware. A radio running Dipole does it itself; one on stock, nicFW, or a Dipole that won't start gets a small restorer through the bootloader first (“Start from the bootloader”).</p>
+    <p>To return to the manufacturer's firmware, Console restores your backup without writing calibration or the update area, then installs your stock firmware. A running Dipole handles restoration directly. Otherwise, “Start from the bootloader” first loads a small restorer.</p>
 
     <h2>1. Your files</h2>
     <div class="two">
