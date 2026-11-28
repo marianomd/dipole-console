@@ -4,6 +4,7 @@
   // checks are ferrite's own (the core runs its App); nothing here knows a setting by name.
   import DipoleSettings from "../components/DipoleSettings.svelte";
   import { dipole } from "../dipole.svelte";
+  import { atLeast } from "../version";
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import SettingRows from "../components/SettingRows.svelte";
   import { settings } from "../settings.svelte";
@@ -27,7 +28,9 @@
       .map((g) => ({
         ...g,
         items: g.items.filter(
-          (i) => (!dipole.identity || i.path !== "0 1 1") && (!q || `${i.path} ${i.name} ${i.sub} ${i.value} ${g.name}`.toLowerCase().includes(q)),
+          (i) => (!dipole.identity || i.path !== "0 1 1")
+            && (i.path !== "0 1 6 6" || atLeast(dipole.identity?.firmware ?? "", "1.0.0-beta2"))
+            && (!q || `${i.path} ${i.name} ${i.sub} ${i.value} ${g.name}`.toLowerCase().includes(q)),
         ),
       }))
       .filter((g) => g.items.length || (!q && g.note));

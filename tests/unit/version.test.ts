@@ -1,7 +1,15 @@
 // src/lib/version.ts: is the radio's Ferrite older than the bundled release (the top bar's "available").
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { olderThan } from "../../src/lib/version.ts";
+import { olderThan, atLeast } from "../../src/lib/version.ts";
+
+test("firmware capability versions reject older and unknown releases", () => {
+  assert.equal(atLeast("v1.0.0-beta1", "1.0.0-beta2"), false);
+  assert.equal(atLeast("1.0.0-beta2", "1.0.0-beta2"), true);
+  assert.equal(atLeast("1.0.0-rc1", "1.0.0-beta2"), true);
+  assert.equal(atLeast("unknown", "1.0.0-beta2"), false);
+  assert.equal(atLeast("", "1.0.0-beta2"), false);
+});
 
 test("version: older by number, with or without the v", () => {
   assert.equal(olderThan("v0.8.3", "v0.8.4"), true);

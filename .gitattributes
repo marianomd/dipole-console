@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.btf -text
+*.ffw -text
+*.bin -text
+*.wasm -text
+*.png -text
+*.ico -text
+*.icns -text

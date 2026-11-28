@@ -16,3 +16,8 @@ export function olderThan(radio:string,latest:string):boolean {
  }
  return false;
 }
+
+/** Unknown version text cannot advertise a firmware capability. */
+export function atLeast(version:string,minimum:string):boolean {
+ return parse(version)!==null && parse(minimum)!==null && !olderThan(version,minimum);
+}

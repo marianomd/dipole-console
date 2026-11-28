@@ -15,6 +15,10 @@ This is a beta. Automatic firmware and application update offers are disabled; u
 or an explicitly selected Dipole `.ffw`. Dipole's release key is separate from Ferrite's. The native
 application, when provided, has its own app identity and does not replace upstream Console.
 
+Development source is now **1.0.0-beta2**, pinned separately in `firmware-revision`. With matching firmware,
+Radio Settings also exposes **0 1 6 6, Channel SQL**: Ignore uses the slot's SQL on all memories; Use enables
+saved channel overrides. It is hidden on older firmware. This development option is not in the published beta1.
+
 ## Dipole additions
 
 - Dipole identity and firmware release-key verification, with package product matching.
