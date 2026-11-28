@@ -12,6 +12,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE: dipole-console-v1.0.0-beta1
     steps:
+      - name: Preserve signed fixture bytes
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           path: console
