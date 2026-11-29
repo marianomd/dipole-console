@@ -5,12 +5,12 @@ on:
       release_tag:
         description: Console release tag to build and upload
         required: true
-        default: dipole-console-v1.0.0-beta2
+        default: dipole-console-v1.0.0-beta3
         type: string
       firmware_tag:
         description: Firmware release tag to bundle
         required: true
-        default: dipole-v1.0.0-beta2
+        default: dipole-v1.0.0-beta3
         type: string
 permissions:
   contents: write

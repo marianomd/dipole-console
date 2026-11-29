@@ -6,7 +6,7 @@ and not supported by FerriteFW.
 
 ## Download and use
 
-Download **1.0.0-beta2** from [Releases](https://github.com/marianomd/dipole-console/releases).
+Download **1.0.0-beta3** from [Releases](https://github.com/marianomd/dipole-console/releases).
 The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
 It includes the matching signed Dipole firmware, backup reader and restorer. A programming cable is
 recommended for installation; follow the on-screen bootloader prompts.
@@ -19,6 +19,8 @@ application, when provided, has its own app identity and does not replace upstre
 
 - **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
   channel overrides. Requires matching beta2 firmware; the control is hidden on older firmware.
+- **Software squelch by default:** matching beta3 firmware applies Software to older settings once;
+  **0 9 5** can still select Chip and retain that choice. Use matching beta3 Console to preserve the policy mark.
 - Dipole identity and firmware release-key verification, with package product matching.
 - **Settings > Dipole shortcuts and Zone Watch:** read/edit all ten LP assignments and all five Watch modes.
   Enter full menu paths such as **033** for HF mode or **0167** for Skip toggle on Home, quick settings **1-9**,
