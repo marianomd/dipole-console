@@ -19,8 +19,8 @@ application, when provided, has its own app identity and does not replace upstre
 
 ## Dipole additions
 
-- **14 radio display themes**, including the original four, eight additional colour/LCD palettes,
-  Monokai and Olive LCD. The matching firmware provides the same choices in MENU 0 7 1.
+- **13 radio display themes**, including the original four, eight additional colour/LCD palettes,
+  and Olive LCD. The matching firmware provides the same choices in MENU 0 7 1.
 - **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
   channel overrides. Requires matching beta2 firmware; the control is hidden on older firmware.
 - **Software squelch by default:** matching beta3 firmware applies Software to older settings once;
@@ -29,6 +29,7 @@ application, when provided, has its own app identity and does not replace upstre
 - **Settings > Dipole shortcuts and Zone Watch:** read/edit all ten LP assignments and all five Watch modes.
   Enter full menu paths such as **033** for HF mode or **0167** for Skip toggle on Home, quick settings **1-9**,
   or blank for the factory action.
+  Assign **072** to cycle the Home layouts directly from the chosen long press.
   Writing first saves a custom-state backup, then reads the result back for verification.
 - Versioned **`.dipole` codeplugs**, including custom LP/Watch settings when read in the Settings page.
   Existing Ferrite `.ferrite` v1/v2 codeplugs can be imported; new exports use `dipole-codeplug` v1.
