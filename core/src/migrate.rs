@@ -623,6 +623,7 @@ mod tests {
             msg_min: None,
             fx25: None,
             device: None,
+            mic_e: 0,
         }
     }
 

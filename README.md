@@ -71,3 +71,10 @@ Derived from Ferrite Console. The original [PolyForm Noncommercial 1.0.0 licence
 notices apply. This is an independent derivative, not an official FerriteFW release.
 
 Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
+
+## Development compatibility
+
+The beta5 development tree supports Dipole's optional ACARS frequency list in Radio Settings. These eight
+frequencies travel with settings backups and codeplugs; firmware without the record shows them as unavailable.
+The source pin includes the reviewed Ferrite 0.9.8 integration while retaining Dipole custom shortcuts, Watch,
+software squelch and saved HF/AM timing controls. Published beta4 downloads remain unchanged.
