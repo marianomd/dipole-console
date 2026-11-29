@@ -19,6 +19,8 @@ application, when provided, has its own app identity and does not replace upstre
 
 ## Dipole additions
 
+- **14 radio display themes**, including the original four, eight additional colour/LCD palettes,
+  Monokai and Olive LCD. The matching firmware provides the same choices in MENU 0 7 1.
 - **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
   channel overrides. Requires matching beta2 firmware; the control is hidden on older firmware.
 - **Software squelch by default:** matching beta3 firmware applies Software to older settings once;

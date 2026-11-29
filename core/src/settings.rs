@@ -1494,7 +1494,7 @@ mod tests {
         );
         let theme = item(&v, "0 7 1");
         assert_eq!((theme.name.as_str(), theme.value.as_str(), theme.kind), ("Theme", "Daylight", Kind::Pick));
-        assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk"]);
+        assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk", "Yaesu", "Kenwood", "Yellow/black", "Orange", "Green LCD", "Orange LCD", "Graphite", "Emerald", "Monokai", "Olive LCD"]);
         assert!(theme.changed);
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
@@ -1585,6 +1585,18 @@ mod tests {
         let new = set(&rec, "0 8 8 3", "180\u{b0}").unwrap();
         assert_eq!(settings_of(&new).tail_phase, 2);
         assert_eq!(item(&view(&new), "0 8 8 3").value, "180\u{b0}");
+    }
+
+    #[test]
+    fn additional_themes_round_trip_without_growing_or_changing_other_settings() {
+        let base = record_of(&changed_radio());
+        for (i, name) in ["Yaesu", "Kenwood", "Yellow/black", "Orange", "Green LCD", "Orange LCD", "Graphite", "Emerald", "Monokai", "Olive LCD"].iter().enumerate() {
+            let edited = set(&base, "0 7 1", name).unwrap();
+            assert_eq!(edited.len(), base.len());
+            assert_eq!(settings_of(&edited).theme as usize, i + 4);
+            assert_eq!(item(&view(&edited), "0 7 1").value, *name);
+            assert_eq!(set(&edited, "0 7 1", "Daylight").unwrap(), base, "{name}: only the theme changed");
+        }
     }
 
     /// A changed setting survives the write through ferrite's link session and reads back; the plan finds no
