@@ -340,7 +340,7 @@ pub const DUMP_SETTINGS_END: &str = "# Zones";
 pub const NOT_READ: &str = "not read from the radio";
 
 /// These values use Dipole's optional DPT1 record and the Dipole settings editor.
-const DIPOLE_TIMING_IDS: [&str; 2] = ["0 1 6 5", "0 3 9"];
+const DIPOLE_TIMING_IDS: [&str; 1] = ["0 1 6 5"];
 
 /// A setting the radio's menu changes that neither the settings record (LINK-3) nor the APRS record (LINK-43)
 /// carries (Watch, Battery Save, the message sound, and MENU 0 5's symbol, comment, ambiguity, Mic-E, telemetry, TX
