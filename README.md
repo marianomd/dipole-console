@@ -6,7 +6,9 @@ and not supported by FerriteFW.
 
 ## Download and use
 
-Download **1.0.0-beta3** from [Releases](https://github.com/marianomd/dipole-console/releases).
+Download **1.0.0-beta3** from the [firmware release](https://github.com/marianomd/dipole/releases/tag/dipole-v1.0.0-beta3),
+which also includes the matching Console HTML ZIP. Native application downloads remain available in
+[Console releases](https://github.com/marianomd/dipole-console/releases).
 The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
 It includes the matching signed Dipole firmware, backup reader and restorer. A programming cable is
 recommended for installation; follow the on-screen bootloader prompts.

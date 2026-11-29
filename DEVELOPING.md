@@ -36,6 +36,11 @@ npm run e2e:run     # the same without the build
 
 ## Desktop builds
 
+For Dipole releases, publish the matching Console HTML ZIP and its `SHA256SUMS-html.txt`, then run
+`python3 ../ferrite/tools/attach-console-html.py --version VERSION` from this checkout. This also attaches
+the verified HTML distribution to the corresponding firmware release, where users download the firmware.
+Both releases must be published first. Keep the ZIP's licence and third-party notices included.
+
 For your own machine:
 
 ```sh
