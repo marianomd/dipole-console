@@ -8,12 +8,18 @@
  function change(i:number,s:string){paths[i]=s;try{if(dipole.value)dipole.value.shortcuts[i]=codeOf(s);dipole.error="";}catch(e){dipole.error=(e as Error).message;}}
 </script>
 <section class="custom" aria-label="Dipole custom settings">
- <h2>Dipole shortcuts and Zone Watch</h2>
+ <h2>Dipole settings</h2>
  <p>Full menu path: 033 = HF mode; 0167 = Skip toggle on Home. Quick settings: 1–9. Blank restores the factory action.</p>
  <button class="btn" disabled={dipole.busy||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.read()}>Read Dipole settings</button>
  {#if dipole.identity}<p>Dipole {dipole.identity.firmware} · build {dipole.identity.build}</p>{/if}
  {#if dipole.value}
   <label>Watch <select aria-label="Dipole Watch" bind:value={dipole.value.watch} disabled={dipole.busy}>{#each WATCH as name,i}<option value={i}>{name}</option>{/each}</select></label>
+  {#if dipole.value.tuning}
+   <div class="keys">
+    <label>HF arrow repeat (ms)<input type="number" min="30" max="1000" step="10" bind:value={dipole.value.tuning.hfRepeatMs} disabled={dipole.busy}/></label>
+    <label>AM dwell (ms)<input type="number" min="10" max="200" step="5" bind:value={dipole.value.tuning.amDwellMs} disabled={dipole.busy}/></label>
+   </div>
+  {/if}
   <div class="keys">{#each paths as path,i}<label>LP{i}<input aria-label={`LP${i} menu path`} value={path} placeholder="Factory" disabled={dipole.busy} oninput={e=>change(i,e.currentTarget.value)}/></label>{/each}</div>
   <button class="btn primary" disabled={dipole.busy||!!dipole.error||!dipole.dirty||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.write()}>Back up and write Dipole settings</button>
  {/if}

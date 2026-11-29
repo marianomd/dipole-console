@@ -26,12 +26,13 @@ application, when provided, has its own app identity and does not replace upstre
 - **Software squelch by default:** matching beta3 firmware applies Software to older settings once;
   **0 9 5** can still select Chip and retain that choice. Use matching beta3 Console to preserve the policy mark.
 - Dipole identity and firmware release-key verification, with package product matching.
-- **Settings > Dipole shortcuts and Zone Watch:** read/edit all ten LP assignments and all five Watch modes.
+- **Settings > Dipole settings:** edit all ten LP assignments and all five Watch modes. Supporting firmware
+  also exposes saved HF arrow-repeat (30–1000ms, default 150ms) and AM dwell (10–200ms, default 50ms) intervals.
   Enter full menu paths such as **033** for HF mode or **0167** for Skip toggle on Home, quick settings **1-9**,
   or blank for the factory action.
   Assign **072** to cycle the Home layouts directly from the chosen long press.
   Writing first saves a custom-state backup, then reads the result back for verification.
-- Versioned **`.dipole` codeplugs**, including custom LP/Watch settings when read in the Settings page.
+- Versioned **`.dipole` codeplugs**, including custom LP/Watch and available timing settings when read in the Settings page.
   Existing Ferrite `.ferrite` v1/v2 codeplugs can be imported; new exports use `dipole-codeplug` v1.
 - Correct version comparison for beta/release-candidate versions and final releases.
 - Channel/zone writes report readback failures instead of indicating unverified success.

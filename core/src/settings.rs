@@ -339,6 +339,9 @@ pub const DUMP_SETTINGS_END: &str = "# Zones";
 /// The note on a terminal-backed setting not read from the radio (a backup file without it, an older firmware).
 pub const NOT_READ: &str = "not read from the radio";
 
+/// These values use Dipole's optional DPT1 record and the Dipole settings editor.
+const DIPOLE_TIMING_IDS: [&str; 2] = ["0 1 6 5", "0 3 9"];
+
 /// A setting the radio's menu changes that neither the settings record (LINK-3) nor the APRS record (LINK-43)
 /// carries (Watch, Battery Save, the message sound, and MENU 0 5's symbol, comment, ambiguity, Mic-E, telemetry, TX
 /// delay and level): read with the terminal's `dump` and changed with its `set`, over the link (`CMD`, LINK-34).
@@ -411,6 +414,7 @@ pub fn term_items() -> Vec<Term> {
     let mut out = Vec::new();
     for (p, name, _, _) in leaves() {
         let id = path_text(&p);
+        if DIPOLE_TIMING_IDS.contains(&id.as_str()) { continue; }
         if class_of(&p).is_some_and(|c| c.in_record) || aprs.contains(&p) || text_field(&id).is_some() {
             continue;
         }
@@ -1029,12 +1033,17 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
         .map(|g| GroupView { path: format!("0 {g}"), name: group_name(g), items: Vec::new(), note: String::new() })
         .collect();
     let mut radio_only: Vec<Vec<&str>> = vec![Vec::new(); 9];
+    let mut on_dipole: Vec<Vec<&str>> = vec![Vec::new(); 9];
     let mut on_aprs: Vec<&str> = Vec::new();
     scratch(|sc| {
         sc.term = Some((term.clone(), ex.clone()));
         for (p, name, help, sub) in leaves() {
             let g = p[0] as usize - 1;
             let id = path_text(&p);
+            if DIPOLE_TIMING_IDS.contains(&id.as_str()) {
+                on_dipole[g].push(name);
+                continue;
+            }
             if id == CALLSIGN.id {
                 groups[g].items.push(CALLSIGN.item(&s, &id, sub));
                 continue;
@@ -1087,6 +1096,12 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
     for (g, names) in radio_only.iter().enumerate() {
         if !names.is_empty() {
             groups[g].note = format!("Shown on the radio only: {}.", names.join(", "));
+        }
+    }
+    for (g, names) in on_dipole.iter().enumerate() {
+        if !names.is_empty() {
+            let note = format!("On Dipole settings: {}.", names.join(", "));
+            groups[g].note = if groups[g].note.is_empty() { note } else { format!("{} {note}", groups[g].note) };
         }
     }
     if !on_aprs.is_empty() {
@@ -1729,7 +1744,9 @@ mod tests {
             }
             rest = radio.ask(msg::MORE, &[]).1;
         }
-        let radio_list = dump_values(&text);
+        let mut radio_list = dump_values(&text);
+        // Timing preferences are edited/backed up through the dedicated Dipole record, outside this page.
+        radio_list.retain(|id, _| !DIPOLE_TIMING_IDS.contains(&id.as_str()));
         assert!(radio_list.len() > 80, "the dump's settings: {}", radio_list.len());
         // Console's: both pages.
         let v = super::view(&rec, &ex);

@@ -113,7 +113,7 @@ const PART_NAME: Record<Part, string> = {
   quick: "quick messages",
   waypoints: "waypoints",
   dtmf: "DTMF memories",
-  dipole: "Dipole shortcuts and Watch",
+  dipole: "Dipole settings",
 };
 
 function list(order: readonly Part[], parts: Parts): string {
