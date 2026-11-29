@@ -6,7 +6,7 @@ and not supported by FerriteFW.
 
 ## Download and use
 
-Download **1.0.0-beta1** from [Releases](https://github.com/marianomd/dipole-console/releases).
+Download **1.0.0-beta2** from [Releases](https://github.com/marianomd/dipole-console/releases).
 The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
 It includes the matching signed Dipole firmware, backup reader and restorer. A programming cable is
 recommended for installation; follow the on-screen bootloader prompts.
@@ -15,15 +15,14 @@ This is a beta. Automatic firmware and application update offers are disabled; u
 or an explicitly selected Dipole `.ffw`. Dipole's release key is separate from Ferrite's. The native
 application, when provided, has its own app identity and does not replace upstream Console.
 
-Development source is now **1.0.0-beta2**, pinned separately in `firmware-revision`. With matching firmware,
-Radio Settings also exposes **0 1 6 6, Channel SQL**: Ignore uses the slot's SQL on all memories; Use enables
-saved channel overrides. It is hidden on older firmware. This development option is not in the published beta1.
-
 ## Dipole additions
 
+- **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
+  channel overrides. Requires matching beta2 firmware; the control is hidden on older firmware.
 - Dipole identity and firmware release-key verification, with package product matching.
 - **Settings > Dipole shortcuts and Zone Watch:** read/edit all ten LP assignments and all five Watch modes.
-  Enter full menu paths such as **033** for MENU 0 3 3, quick settings **1-9**, or blank for the factory action.
+  Enter full menu paths such as **033** for HF mode or **167** for Skip toggle on Home, quick settings **1-9**,
+  or blank for the factory action.
   Writing first saves a custom-state backup, then reads the result back for verification.
 - Versioned **`.dipole` codeplugs**, including custom LP/Watch settings when read in the Settings page.
   Existing Ferrite `.ferrite` v1/v2 codeplugs can be imported; new exports use `dipole-codeplug` v1.

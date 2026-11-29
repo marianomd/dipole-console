@@ -9,7 +9,7 @@
 </script>
 <section class="custom" aria-label="Dipole custom settings">
  <h2>Dipole shortcuts and Zone Watch</h2>
- <p>Full menu path: 033 = MENU 0 3 3. Quick settings: 1–9. Blank restores the factory action.</p>
+ <p>Full menu path: 033 = HF mode; 167 = Skip toggle on Home. Quick settings: 1–9. Blank restores the factory action.</p>
  <button class="btn" disabled={dipole.busy||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.read()}>Read Dipole settings</button>
  {#if dipole.identity}<p>Dipole {dipole.identity.firmware} · build {dipole.identity.build}</p>{/if}
  {#if dipole.value}

@@ -1,6 +1,17 @@
 name: Dipole Console Windows
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Console release tag to build and upload
+        required: true
+        default: dipole-console-v1.0.0-beta2
+        type: string
+      firmware_tag:
+        description: Firmware release tag to bundle
+        required: true
+        default: dipole-v1.0.0-beta2
+        type: string
 permissions:
   contents: write
 jobs:
@@ -10,14 +21,15 @@ jobs:
     env:
       FERRITE_PRODUCT_NAME: DIPOLE
       GH_TOKEN: ${{ github.token }}
-      RELEASE: dipole-console-v1.0.0-beta1
+      RELEASE: ${{ inputs.release_tag }}
+      FIRMWARE_RELEASE: ${{ inputs.firmware_tag }}
     steps:
       - name: Preserve signed fixture bytes
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           path: console
-          ref: dipole-console-v1.0.0-beta1
+          ref: ${{ inputs.release_tag }}
       - name: Firmware revision
         id: firmware
         shell: pwsh
@@ -50,9 +62,17 @@ jobs:
         run: |
           cargo test -p ferrite-console-core --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release download dipole-v1.0.0-beta1 --repo marianomd/dipole --dir ../ferrite/target
+          gh release download $env:FIRMWARE_RELEASE --repo marianomd/dipole --dir ../ferrite/target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/bundle-firmware.mjs ../ferrite/target/dipole-1.0.0-beta1.ffw ../ferrite/target/dipole-reader.btf ../ferrite/target/dipole-restorer.btf
+          $manifest = Get-Content -LiteralPath ../ferrite/target/manifest.json -Raw | ConvertFrom-Json
+          $revision = (Get-Content -LiteralPath firmware-revision).Trim()
+          if ($manifest.build -ne $revision.Substring(0, 7) -or $manifest.product -ne 'dipole' -or $manifest.kind -ne 'tx') {
+            throw 'Bundled firmware does not match the pinned Dipole revision'
+          }
+          $image = Get-ChildItem -LiteralPath ../ferrite/target -Filter 'dipole-*.ffw'
+          if (@($image).Count -ne 1) { throw 'Expected one complete Dipole firmware package' }
+          node scripts/bundle-firmware.mjs $image.FullName ../ferrite/target/dipole-reader.btf ../ferrite/target/dipole-restorer.btf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build portable application
         working-directory: console
         run: npm run tauri -- build --no-bundle
@@ -60,7 +80,8 @@ jobs:
         working-directory: console
         shell: pwsh
         run: |
-          $file = 'dipole-console-1.0.0-beta1-windows-x64.exe'
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $file = "dipole-console-$version-windows-x64.exe"
           Copy-Item -LiteralPath target/release/ferrite-console-app.exe -Destination $file
           $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
           "$hash  $file" | Set-Content SHA256SUMS-windows.txt -Encoding utf8NoBOM
