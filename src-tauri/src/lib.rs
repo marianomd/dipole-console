@@ -266,11 +266,18 @@ fn core_protocol() -> u8 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let builder = tauri::Builder::default()
         .manage(App::default())
-        // UPD-26: Console's own updates (the page checks only once the releases are public: updates.ts)
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    // The portable distribution has no updater configuration. Registering it unconditionally makes
+    // Tauri fail before showing a window; configured distributions retain the signed updater.
+    let builder = if context.config().plugins.0.contains_key("updater") {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
+    builder
         // The window fits the screen it opens on (a 14" MacBook is ~1512 x 945 points): 90 % of its height, up to
         // 1440 wide, centred. The config's size is only the fallback.
         .setup(|app| {
@@ -307,6 +314,6 @@ pub fn run() {
             save_download,
             open_url
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Ferrite Console");
+        .run(context)
+        .expect("error while running Dipole Console");
 }

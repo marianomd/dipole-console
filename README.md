@@ -6,7 +6,9 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-**Windows:** download [Dipole Console 1.0.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.0-windows-x64.exe)
+Console **1.0.1** fixes the Windows startup failure in 1.0.0. It uses the same bundled **Dipole 1.0.0 firmware**; the desktop fix requires no radio firmware change.
+
+**Windows:** download [Dipole Console 1.0.1 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.1-windows-x64.exe)
 from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
 
 The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.0-html.zip)

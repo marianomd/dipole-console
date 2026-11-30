@@ -5,7 +5,7 @@ on:
       release_tag:
         description: Console release tag to build and upload
         required: true
-        default: dipole-console-v1.0.0
+        default: dipole-console-v1.0.1
         type: string
       firmware_tag:
         description: Firmware release tag to bundle
@@ -76,6 +76,39 @@ jobs:
       - name: Build portable application
         working-directory: console
         run: npm run tauri -- build --no-bundle
+      - name: Verify application startup
+        working-directory: console
+        shell: pwsh
+        run: |
+          $stdout = Join-Path $env:RUNNER_TEMP 'dipole-startup.stdout.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'dipole-startup.stderr.log'
+          $app = Start-Process -FilePath (Resolve-Path target/release/ferrite-console-app.exe) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) {
+                Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue
+                throw "Console exited before opening its window: $($app.ExitCode)"
+              }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Dipole Console') {
+                $ready = $true
+                break
+              }
+            }
+            if (-not $ready) { throw 'Console did not show its main window within 30 seconds' }
+            Start-Sleep -Seconds 3
+            $app.Refresh()
+            if ($app.HasExited) {
+              Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue
+              throw 'Console closed immediately after showing its window'
+            }
+            'Console startup verified: main window visible and process running'
+          } finally {
+            $app.Refresh()
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
       - name: Upload verified build
         working-directory: console
         shell: pwsh
