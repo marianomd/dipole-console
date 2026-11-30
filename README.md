@@ -6,16 +6,17 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-Download **1.0.0** from the [firmware release](https://github.com/marianomd/dipole/releases/tag/dipole-v1.0.0),
-which also includes the matching Console HTML ZIP. Native application downloads remain available in
-[Console releases](https://github.com/marianomd/dipole-console/releases).
-The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
-It includes the matching signed Dipole firmware, backup reader and restorer. A programming cable is
-recommended for installation; follow the on-screen bootloader prompts.
+**Windows:** download [Dipole Console 1.0.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.0-windows-x64.exe)
+from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
 
-This is a beta. Automatic firmware and application update offers are disabled; use the bundled firmware
-or an explicitly selected Dipole `.ffw`. Dipole's release key is separate from Ferrite's. The native
-application, when provided, has its own app identity and does not replace upstream Console.
+The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.0-html.zip)
+is available as a browser alternative: extract it and open `dipole-console.html` in desktop Chrome or Edge.
+Both distributions include the matching signed Dipole firmware, backup reader and restorer. The HTML ZIP
+also includes the complete offline user guide. Downloads are mirrored in [Console releases](https://github.com/marianomd/dipole-console/releases).
+
+Automatic firmware and application update offers are disabled; use the bundled firmware or an explicitly
+selected Dipole `.ffw`. Dipole's release key and application identity are separate from Ferrite's.
+Follow the guided backup/install procedure and keep the cable connected until verification finishes.
 
 ## Dipole additions
 
@@ -72,6 +73,10 @@ Bugs and ideas: [Dipole Console issues](https://github.com/marianomd/dipole-cons
 
 Derived from Ferrite Console. The original [PolyForm Noncommercial 1.0.0 licence](LICENSE.md) and third-party
 notices apply. This is an independent derivative, not an official FerriteFW release.
+
+The original Ferrite work is credited to Alex Harvey. Additional Dipole customizations are credited to
+their respective contributors, as recorded in the project history. The upstream notice below is retained
+as required by Ferrite's licence.
 
 Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
 
