@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encode,decode,encodeTuning,decodeTuning,encodeSql,decodeSql,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
+import {encode,decode,encodeTuning,decodeTuning,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
 import {buildCodeplug,readCodeplug,manifest} from "../../src/lib/codeplug.ts";
 test("custom LP and Watch survive a Dipole codeplug round trip",async()=>{
  const s={watch:4,shortcuts:Array(10).fill(0)};s.shortcuts[8]=codeOf("0 3 3");
@@ -13,7 +13,7 @@ test("custom LP and Watch survive a Dipole codeplug round trip",async()=>{
 test("unknown schemas and malformed settings are refused before write",()=>{
  assert.throws(()=>decode(new Uint8Array(25)));assert.throws(()=>encode({watch:5,shortcuts:Array(10).fill(0)}));
  assert.throws(()=>encode({watch:0,shortcuts:[65535,...Array(9).fill(0)]}));
- assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:4,watch:0,shortcuts:Array(10).fill(0)})));
+ assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:5,watch:0,shortcuts:Array(10).fill(0)})));
  assert.throws(()=>codeOf("03333"));assert.throws(()=>identity(new Uint8Array([68,80,73,49,99])));
 });
 
@@ -43,4 +43,15 @@ test("adaptive policy validates whole records and travels with codeplug backups"
  for(const change of [{noiseOpen:44},{noiseClose:61},{learnNoise:43},{openMs:15},{profile:2},{settleMs:NaN}])assert.throws(()=>encodeSql({...sql,...change}));
  assert.throws(()=>decodeSql(encodeSql(sql).subarray(0,21)));
  assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:3,watch:0,shortcuts:s.shortcuts})));
+});
+
+test("one squelch method and existing shortcut identities round trip",()=>{
+ for(const method of [0,1,2])assert.equal(decodeMethod(encodeMethod(method)),method);
+ assert.throws(()=>encodeMethod(3));assert.throws(()=>decodeMethod(new Uint8Array([68,80,77,49])));
+ for(const [old,path] of [["0172","0952"],["0182","09582"],["0194","09594"]]) {
+  assert.equal(pathOf(codeOf(old)),path);assert.equal(pathOf(codeOf(path)),path);
+ }
+ const s={watch:4,shortcuts:Array(10).fill(0),method:2};assert.deepEqual(restore(backup(s)),s);
+ assert.equal(JSON.parse(backup(s)).version,4);
+ assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:4,watch:0,shortcuts:s.shortcuts})));
 });

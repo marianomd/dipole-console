@@ -15,7 +15,7 @@ export const SQL_FIELDS = [
  ["openMs","Open confirm (ms)",10,250,10], ["closeMs","Close confirm (ms)",10,500,10],
  ["minOpenMs","Minimum open (ms)",0,1000,10], ["learnMs","Learn time (ms)",100,10000,100],
 ] as const;
-export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig };
+export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number };
 export type Identity = { product: "dipole"; firmware: string; build: string; protocol: number; layout: number; state: number };
 const text = new TextDecoder();
 export function identity(b: Uint8Array): Identity {
@@ -58,25 +58,40 @@ export function decodeSql(b:Uint8Array):SqlConfig {
  if(b.length!==22||text.decode(b.subarray(0,4))!=="DPS1")throw new Error("Unsupported SQL settings format");
  const c={} as SqlConfig;sqlByteKeys.forEach((k,i)=>c[k]=b[4+i]);sqlWordKeys.forEach((k,i)=>c[k]=b[12+i*2]|b[13+i*2]<<8);encodeSql(c);return c;
 }
+export function encodeMethod(method:number):Uint8Array {
+ if(!Number.isInteger(method)||method<0||method>2)throw new Error("Invalid squelch method");
+ return new Uint8Array([68,80,77,49,method]);
+}
+export function decodeMethod(b:Uint8Array):number {
+ if(b.length!==5||text.decode(b.subarray(0,4))!=="DPM1")throw new Error("Unsupported squelch method format");
+ encodeMethod(b[4]);return b[4];
+}
 export function pathOf(code:number): string {
   if(code===0)return "";
   const n=code>>>12,p=[code>>>8&15,code>>>4&15,code&15];
   if(!Number.isInteger(code)||code<0||code>65535||n<1||n>3||p.slice(n).some(x=>x!==0)||p.slice(0,n).some(x=>x>9))throw new Error("Invalid shortcut path");
   if(n===2&&p[0]===0)return p[1]===0?"quick":`${p[1]}`;
   if(p.slice(0,n).some(x=>x===0)&&!(n===1&&p[0]===0))throw new Error("Invalid shortcut path");
-  return `0${p.slice(0,n).join("")}`;
+  const raw=`0${p.slice(0,n).join("")}`;
+  if(/^017[1-7]$/.test(raw))return `095${raw[3]}`;
+  if(/^01[89][1-9]$/.test(raw))return `095${raw[2]}${raw[3]}`;
+  if(raw==="017")return "095";
+  if(raw==="018"||raw==="019")return `095${raw[2]}`;
+  return raw;
 }
 export function codeOf(path:string):number {
-  const s=path.replace(/\s+/g,"").toLowerCase();if(!s)return 0;if(s==="quick")return 0x2000;
+  let s=path.replace(/\s+/g,"").toLowerCase();if(!s)return 0;if(s==="quick")return 0x2000;
+  if(/^095[89][1-9]$/.test(s))s=`01${s[3]}${s[4]}`;
   if(!/^0[0-9]{1,3}$/.test(s)&&! /^[1-9]$/.test(s))throw new Error("Use a full menu path such as 033, a quick setting 1-9, or leave blank for factory");
   const p=s[0]==="0"?[...s.slice(1)].map(Number):[0,Number(s)];
   const c=(p.length<<12)|p.reduce((v,d,i)=>v|(d<<(8-4*i)),0);pathOf(c);return c;
 }
-export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.sql)encodeSql(s.sql);return JSON.stringify({format:"dipole-custom-settings",version:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
+export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
 export function restore(s:string): Custom {
- const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
+ const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
  const result:Custom={watch:f.watch,shortcuts:f.shortcuts};encode(result);
  if(f.version===2&&!f.tuning)throw new Error("Missing tuning intervals");
  if(f.version>=2&&f.tuning){encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}
- if(f.version===3){if(!f.sql)throw new Error("Missing SQL settings");result.sql=decodeSql(encodeSql(f.sql));}return result;
+ if(f.version===3||f.sql){if(!f.sql)throw new Error("Missing SQL settings");result.sql=decodeSql(encodeSql(f.sql));}
+ if(f.version===4){result.method=decodeMethod(encodeMethod(f.method));if(result.sql&&result.method!==0&&result.sql.profile!==result.method-1)throw new Error("SQL method and profile disagree");}return result;
 }

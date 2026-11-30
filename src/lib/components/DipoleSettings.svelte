@@ -5,6 +5,7 @@
  let paths=$state<string[]>([]),opened=false;
  $effect(()=>{if(dipole.value)paths=dipole.value.shortcuts.map(pathOf);});
  $effect(()=>{if(radio.phase==="connected"&&!opened){opened=true;void dipole.read();}if(radio.phase!=="connected")opened=false;});
+ function methodChange(value:string){if(!dipole.value)return;const m=Number(value);dipole.value.method=m;if(m!==0&&dipole.value.sql)dipole.value.sql.profile=m-1;}
  function change(i:number,s:string){paths[i]=s;try{if(dipole.value)dipole.value.shortcuts[i]=codeOf(s);dipole.error="";}catch(e){dipole.error=(e as Error).message;}}
 </script>
 <section class="custom" aria-label="Dipole custom settings">
@@ -22,10 +23,19 @@
   {/if}
   {#if dipole.value.sql}
    <fieldset>
-    <legend>Software squelch</legend>
-    <p>Select Software on the radio (MENU 0 9 5). Adaptive learns a quiet noise floor in RAM; signals and monitor freeze learning. Learned floors are not included in backups.</p>
-    <label>SQL profile<select bind:value={dipole.value.sql.profile} disabled={dipole.busy}><option value={0}>Calibrated</option><option value={1}>Adaptive</option></select></label>
+    <legend>Squelch</legend>
+    <p>For fixed AM/FM, Watch and scan. Adaptive learns the noise floor in RAM; signals and monitor freeze learning. Learned floors are not included in backups.</p>
+    {#if dipole.value.method!==undefined}
+     <label>Method<select value={dipole.value.method} onchange={e=>methodChange(e.currentTarget.value)} disabled={dipole.busy}><option value={0}>Chip</option><option value={1}>Calibrated</option><option value={2}>Adaptive</option></select></label>
+    {:else}
+     <p>This firmware uses the separate Chip/Software selector at MENU 0 9 5.</p>
+     <label>SQL profile<select bind:value={dipole.value.sql.profile} disabled={dipole.busy}><option value={0}>Calibrated</option><option value={1}>Adaptive</option></select></label>
+    {/if}
+    {#if dipole.value.method!==undefined?dipole.value.method!==2:dipole.value.sql.profile!==1}<p>Select Adaptive to edit its parameters.</p>{/if}
+    <fieldset disabled={dipole.busy||(dipole.value.method!==undefined?dipole.value.method!==2:dipole.value.sql.profile!==1)}>
+    <legend>Adaptive parameters</legend>
     <div class="keys">{#each SQL_FIELDS as [key,label,min,max,step]}<label>{label}<input type="number" {min} {max} {step} bind:value={dipole.value.sql[key]} disabled={dipole.busy}/></label>{/each}</div>
+    </fieldset>
    </fieldset>
   {/if}
   <div class="keys">{#each paths as path,i}<label>LP{i}<input aria-label={`LP${i} menu path`} value={path} placeholder="Factory" disabled={dipole.busy} oninput={e=>change(i,e.currentTarget.value)}/></label>{/each}</div>
@@ -34,4 +44,4 @@
  {#if dipole.error}<div class="banner">{dipole.error}</div>{/if}
  {#if dipole.note}<p aria-live="polite">{dipole.note}</p>{/if}
 </section>
-<style>.custom{padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}h2{font-size:18px;margin-top:0}.keys{display:grid;grid-template-columns:repeat(5,minmax(90px,1fr));gap:12px;margin:16px 0}label{display:flex;flex-direction:column;gap:6px}input,select{padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px}p{color:var(--sub);font-size:13px}@media(max-width:900px){.keys{grid-template-columns:repeat(2,minmax(90px,1fr))}}</style>
+<style>fieldset:disabled{opacity:.45}.custom{padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}h2{font-size:18px;margin-top:0}.keys{display:grid;grid-template-columns:repeat(5,minmax(90px,1fr));gap:12px;margin:16px 0}label{display:flex;flex-direction:column;gap:6px}input,select{padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px}p{color:var(--sub);font-size:13px}@media(max-width:900px){.keys{grid-template-columns:repeat(2,minmax(90px,1fr))}}</style>

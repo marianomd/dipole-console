@@ -19,6 +19,7 @@ application, when provided, has its own app identity and does not replace upstre
 
 ## Dipole additions
 
+- **Unified Squelch method:** Chip, Calibrated and Adaptive share one selector; parameters are disabled outside Adaptive. New method backups require supporting firmware and are verified after writing.
 - **Adaptive software squelch:** edit the learned-noise-floor profile, RSSI margin, noise gates and timing controls in Dipole settings on supporting firmware. Preferences travel with custom backups and codeplugs; learned floors stay in the radio’s RAM.
 
 - **13 radio display themes**, including the original four, eight additional colour/LCD palettes,
