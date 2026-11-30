@@ -290,7 +290,7 @@
       <ul class="notes">
         <li>Finish the first-run setup on the radio.</li>
         <li>Keep your backup file safe. It's the way back (Firmware › Back to stock).</li>
-        <li>The user guide covers every screen and key: <a href="https://github.com/marianomd/dipole#readme" target="_blank" rel="noopener">manual.ferritefw.dev ↗</a></li>
+        <li>The user guide covers every screen and key: <a href="https://marianomd.github.io/dipole/manual/" target="_blank" rel="noopener">Dipole user guide ↗</a></li>
       </ul>
       <div class="row">
         <button class="btn" onclick={close}>Close</button>

@@ -75,7 +75,10 @@ notices apply. This is an independent derivative, not an official FerriteFW rele
 
 Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
 
-## Beta5 compatibility
+## 1.0.0 compatibility
+
+The complete [Dipole user guide](https://marianomd.github.io/dipole/manual/) has a dedicated Changes from
+Ferrite view and marked Dipole topics. A self-contained offline copy is included in the HTML ZIP.
 
 Development packages that include `airlines.bin` require the matching Console build. It validates the table's
 own FAIR header, version, row count and CRC before writing only its existing reserved SPI region. This adds no

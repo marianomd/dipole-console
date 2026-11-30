@@ -83,7 +83,7 @@
 
     <div class="more">
       <p>New radio, still on its stock firmware? <button class="link" onclick={install}>Install Dipole</button></p>
-      <p><a href="https://github.com/marianomd/dipole#readme" target="_blank" rel="noopener">User guide ↗</a></p>
+      <p><a href="https://marianomd.github.io/dipole/manual/" target="_blank" rel="noopener">User guide ↗</a></p>
     </div>
 
     {#if radio.phase === "idle"}

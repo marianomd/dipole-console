@@ -36,7 +36,7 @@
     firmware installed and updated. Derived from Ferrite Console, maintained separately and not supported by FerriteFW.
   </p>
   <p class="sub">
-    How to use the radio: the <a href="https://github.com/marianomd/dipole#readme" target="_blank" rel="noopener">user guide</a>.
+    How to use the radio: the <a href="https://marianomd.github.io/dipole/manual/" target="_blank" rel="noopener">user guide</a>.
 
   </p>
   <dl>
