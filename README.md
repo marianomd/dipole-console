@@ -77,6 +77,11 @@ Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
 
 ## Beta5 compatibility
 
+Development packages that include `airlines.bin` require the matching Console build. It validates the table's
+own FAIR header, version, row count and CRC before writing only its existing reserved SPI region. This adds no
+settings migration and preserves channel, squelch, shortcut and Watch preferences. Earlier Console builds may
+reject packages containing this optional part; earlier published downloads remain unchanged.
+
 Beta5 supports Dipole's optional ACARS frequency list in Radio Settings. These eight
 frequencies travel with settings backups and codeplugs; firmware without the record shows them as unavailable.
 The source pin includes the reviewed Ferrite 0.9.8 integration while retaining Dipole custom shortcuts, Watch,

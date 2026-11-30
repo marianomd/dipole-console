@@ -13,7 +13,7 @@
 
 use crate::firmware::crc32;
 use crate::migrate::Step;
-use ferrite_core::layout::{CALIBRATION, DICTIONARY, FONTS, LANGUAGES, LAYOUT_HEADER, LAYOUT_VERSION, MIGRATE_MARK, SCREENS, TEXT_PACK, UPDATE_AREA};
+use ferrite_core::layout::{AIRLINES, CALIBRATION, DICTIONARY, FONTS, LANGUAGES, LAYOUT_HEADER, LAYOUT_VERSION, MIGRATE_MARK, SCREENS, TEXT_PACK, UPDATE_AREA};
 use ferrite_core::link::{data, msg};
 use ferrite_core::sha256::sha256;
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ const PART_HEADER: usize = ferrite_core::part::HEADER;
 const FORBIDDEN: [(&str, Range<u32>); 4] =
     [("calibration", CALIBRATION), ("the update area", UPDATE_AREA), ("the layout header", LAYOUT_HEADER), ("the migration mark", MIGRATE_MARK)];
 /// The layout 3 regions parts may go in.
-const PART_REGIONS: [Range<u32>; 5] = [TEXT_PACK, DICTIONARY, LANGUAGES, SCREENS, FONTS];
+const PART_REGIONS: [Range<u32>; 6] = [TEXT_PACK, DICTIONARY, AIRLINES, LANGUAGES, SCREENS, FONTS];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FileEntry {
@@ -240,7 +240,12 @@ pub fn read_with(key: &str, b: &[u8], dev_unsigned: bool) -> Result<Ffw, Vec<Str
                     problems.push(p);
                     continue;
                 }
-                match header_problem(d, &m.build) {
+                let problem = if AIRLINES.contains(&addr) {
+                    airline_problem(d, addr)
+                } else {
+                    header_problem(d, &m.build)
+                };
+                match problem {
                     Some(p) => problems.push(format!("{}: {p}", f.file)),
                     None => parts.push(Part { file: f.file.clone(), addr, data: d.clone() }),
                 }
@@ -278,6 +283,15 @@ fn header_problem(d: &[u8], build: &str) -> Option<String> {
     None
 }
 
+/// Airline data has its own version, row count and CRC, independent of the firmware build ID.
+fn airline_problem(d: &[u8], addr: u32) -> Option<String> {
+    if addr != AIRLINES.start || ferrite_core::airlines::check_table(d).is_none() {
+        Some("not an airline table at its reserved address (header, size or CRC)".into())
+    } else {
+        None
+    }
+}
+
 /// The raw writes that put the parts on the radio (UPD-21; LINK-60 – LINK-62): each part's sectors erased, its
 /// bytes that aren't erased programmed 64 at a time, the part read back by CRC; the layout stamped last, on which the
 /// radio restarts. Every target is checked again here.
@@ -286,6 +300,11 @@ pub fn write_plan(parts: &[Part]) -> Result<Vec<Step>, String> {
     for (k, p) in parts.iter().enumerate() {
         if let Some(e) = target_problem(&p.file, p.addr, p.data.len() as u64, p.data.len() as u64) {
             return Err(e);
+        }
+        if AIRLINES.contains(&p.addr) {
+            if let Some(e) = airline_problem(&p.data, p.addr) {
+                return Err(e);
+            }
         }
         // UPD-16.2: the radio's Updating page shows "Part 2 of 4" (firmware before it answers `bad argument`)
         let pl = vec![data::PART, k as u8 + 1, parts.len() as u8];
@@ -403,5 +422,35 @@ mod tests {
         }
         assert_eq!(target_problem("x", 0x09_0000, 100, 0x1_0000), None);
         assert_eq!(target_problem("x", 0x24_8000, 3000, 0x8000), None);
+    }
+
+    #[test]
+    fn an_airline_table_is_checked_independently_of_the_build_and_written_only_in_its_region() {
+        let mut table = vec![0u8; 128];
+        let packed = ferrite_core::airlines::pack_csv("iata,icao,name\nZZ,ZZZ,Demo Air\n", &mut table).unwrap();
+        table.truncate(packed.len);
+        let package = |data: &[u8], addr| {
+            let mut e = entries(GOOD);
+            e.retain(|(n, _)| n == "manifest.json" || n == "firmware.btf");
+            let mut m: Manifest = serde_json::from_slice(&e[0].1).unwrap();
+            m.files.retain(|f| f.target == "mcu");
+            m.files.push(FileEntry { file: "spi/airlines.bin".into(), target: "spi".into(), size: data.len() as u64,
+                sha256: hex(&sha256(data)), addr: Some(addr), max: (AIRLINES.end - AIRLINES.start) as u64 });
+            e[0].1 = serde_json::to_vec(&m).unwrap();
+            e.push(("spi/airlines.bin".into(), data.to_vec()));
+            rezip(&e)
+        };
+        let f = read_with(key(), &package(&table, AIRLINES.start), true).unwrap();
+        let plan = write_plan(&f.parts).unwrap();
+        assert!(plan.iter().filter(|s| s.kind != "stamp").all(|s| AIRLINES.contains(&s.addr)));
+        assert!(plan.iter().any(|s| s.kind == "crc" && s.expect == Some(crc32(&table))));
+        let mut bad = table.clone();
+        bad[16] ^= 1;
+        assert!(read_with(key(), &package(&bad, AIRLINES.start), true).unwrap_err().iter().any(|p| p.contains("airline table")));
+        assert!(read_with(key(), &package(&table, AIRLINES.start + 4096), true).is_err());
+        assert!(read_with(key(), &package(&table, CALIBRATION.start), true).is_err());
+        let ordinary = read_with(key(), GOOD, false).unwrap().parts.remove(0).data;
+        assert!(read_with(key(), &package(&ordinary, AIRLINES.start), true).is_err(), "ordinary build parts cannot use this region");
+        assert!(write_plan(&[Part { file: "bad".into(), addr: AIRLINES.start, data: bad }]).is_err());
     }
 }
