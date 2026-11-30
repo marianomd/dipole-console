@@ -1,12 +1,12 @@
 # Dipole Console
 
-The companion application for [Dipole](https://github.com/marianomd/dipole), customizable firmware for the
-Radtel RT-950 Pro. Derived from [Ferrite Console](https://github.com/FerriteFW/console), maintained separately
-and not supported by FerriteFW.
+The companion application for [Dipole](https://github.com/marianomd/dipole), a customizable layer on Ferrite
+for the Radtel RT-950 Pro. Based on [Ferrite Console](https://github.com/FerriteFW/console), with support for
+Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-Download **1.0.0-beta5** from the [firmware release](https://github.com/marianomd/dipole/releases/tag/dipole-v1.0.0-beta5),
+Download **1.0.0** from the [firmware release](https://github.com/marianomd/dipole/releases/tag/dipole-v1.0.0),
 which also includes the matching Console HTML ZIP. Native application downloads remain available in
 [Console releases](https://github.com/marianomd/dipole-console/releases).
 The standalone HTML runs locally in desktop Chrome or Edge; extract it and open the HTML file.
