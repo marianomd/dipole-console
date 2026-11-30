@@ -1,7 +1,7 @@
 <script lang="ts">
  import {dipole} from "../dipole.svelte";
  import {radio} from "../radio.svelte";
- import {WATCH,pathOf,codeOf} from "../dipole";
+ import {WATCH,pathOf,codeOf,SQL_FIELDS} from "../dipole";
  let paths=$state<string[]>([]),opened=false;
  $effect(()=>{if(dipole.value)paths=dipole.value.shortcuts.map(pathOf);});
  $effect(()=>{if(radio.phase==="connected"&&!opened){opened=true;void dipole.read();}if(radio.phase!=="connected")opened=false;});
@@ -19,6 +19,14 @@
     <label>HF arrow repeat (ms)<input type="number" min="30" max="1000" step="10" bind:value={dipole.value.tuning.hfRepeatMs} disabled={dipole.busy}/></label>
     <label>AM dwell (ms)<input type="number" min="10" max="200" step="5" bind:value={dipole.value.tuning.amDwellMs} disabled={dipole.busy}/></label>
    </div>
+  {/if}
+  {#if dipole.value.sql}
+   <fieldset>
+    <legend>Software squelch</legend>
+    <p>Select Software on the radio (MENU 0 9 5). Adaptive learns a quiet noise floor in RAM; signals and monitor freeze learning. Learned floors are not included in backups.</p>
+    <label>SQL profile<select bind:value={dipole.value.sql.profile} disabled={dipole.busy}><option value={0}>Calibrated</option><option value={1}>Adaptive</option></select></label>
+    <div class="keys">{#each SQL_FIELDS as [key,label,min,max,step]}<label>{label}<input type="number" {min} {max} {step} bind:value={dipole.value.sql[key]} disabled={dipole.busy}/></label>{/each}</div>
+   </fieldset>
   {/if}
   <div class="keys">{#each paths as path,i}<label>LP{i}<input aria-label={`LP${i} menu path`} value={path} placeholder="Factory" disabled={dipole.busy} oninput={e=>change(i,e.currentTarget.value)}/></label>{/each}</div>
   <button class="btn primary" disabled={dipole.busy||!!dipole.error||!dipole.dirty||radio.phase!=="connected"||!!radio.busy} onclick={()=>dipole.write()}>Back up and write Dipole settings</button>

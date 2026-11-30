@@ -339,8 +339,11 @@ pub const DUMP_SETTINGS_END: &str = "# Zones";
 /// The note on a terminal-backed setting not read from the radio (a backup file without it, an older firmware).
 pub const NOT_READ: &str = "not read from the radio";
 
-/// These values use Dipole's optional DPT1 record and the Dipole settings editor.
-const DIPOLE_TIMING_IDS: [&str; 1] = ["0 1 6 5"];
+/// These values use Dipole's optional DPT1/DPS1 records and the Dipole settings editor.
+const DIPOLE_CUSTOM_IDS: [&str; 14] = [
+    "0 1 6 5", "0 1 7 1", "0 1 7 2", "0 1 7 3", "0 1 7 4", "0 1 7 5", "0 1 7 6", "0 1 7 7",
+    "0 1 8 1", "0 1 8 2", "0 1 8 3", "0 1 8 4", "0 1 9 1", "0 1 9 2",
+];
 
 /// A setting the radio's menu changes that neither the settings record (LINK-3) nor the APRS record (LINK-43)
 /// carries (Watch, Battery Save, the message sound, and MENU 0 5's symbol, comment, ambiguity, Mic-E, telemetry, TX
@@ -414,7 +417,7 @@ pub fn term_items() -> Vec<Term> {
     let mut out = Vec::new();
     for (p, name, _, _) in leaves() {
         let id = path_text(&p);
-        if DIPOLE_TIMING_IDS.contains(&id.as_str()) { continue; }
+        if DIPOLE_CUSTOM_IDS.contains(&id.as_str()) { continue; }
         if class_of(&p).is_some_and(|c| c.in_record) || aprs.contains(&p) || text_field(&id).is_some() {
             continue;
         }
@@ -1040,7 +1043,7 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
         for (p, name, help, sub) in leaves() {
             let g = p[0] as usize - 1;
             let id = path_text(&p);
-            if DIPOLE_TIMING_IDS.contains(&id.as_str()) {
+            if DIPOLE_CUSTOM_IDS.contains(&id.as_str()) {
                 on_dipole[g].push(name);
                 continue;
             }
@@ -1756,7 +1759,7 @@ mod tests {
         }
         let mut radio_list = dump_values(&text);
         // Timing preferences are edited/backed up through the dedicated Dipole record, outside this page.
-        radio_list.retain(|id, _| !DIPOLE_TIMING_IDS.contains(&id.as_str()));
+        radio_list.retain(|id, _| !DIPOLE_CUSTOM_IDS.contains(&id.as_str()));
         assert!(radio_list.len() > 80, "the dump's settings: {}", radio_list.len());
         // Console's: both pages.
         let v = super::view(&rec, &ex);

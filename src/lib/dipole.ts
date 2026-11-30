@@ -2,7 +2,20 @@
 export const DIPOLE_RECORD = 0x70;
 export const WATCH = ["Off", "A+B", "A+B+C", "A+B+C+Zone", "Zone only"];
 export type Tuning = { hfRepeatMs: number; amDwellMs: number };
-export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning };
+export type SqlConfig = {
+ profile:number; marginDb:number; stepDb:number; rssiHystDb:number;
+ noiseOpen:number; noiseClose:number; ceiling:number; learnNoise:number;
+ settleMs:number; openMs:number; closeMs:number; minOpenMs:number; learnMs:number;
+};
+export const SQL_FIELDS = [
+ ["marginDb","Floor margin (dB)",0,20,1], ["stepDb","Level step (dB)",0,6,1],
+ ["rssiHystDb","RSSI hysteresis (dB)",0,12,1], ["noiseOpen","Noise open",0,126,1],
+ ["noiseClose","Noise close",1,127,1], ["ceiling","Noise ceiling",1,127,1],
+ ["learnNoise","Learn noise",1,127,1], ["settleMs","Settle time (ms)",10,100,5],
+ ["openMs","Open confirm (ms)",10,250,10], ["closeMs","Close confirm (ms)",10,500,10],
+ ["minOpenMs","Minimum open (ms)",0,1000,10], ["learnMs","Learn time (ms)",100,10000,100],
+] as const;
+export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig };
 export type Identity = { product: "dipole"; firmware: string; build: string; protocol: number; layout: number; state: number };
 const text = new TextDecoder();
 export function identity(b: Uint8Array): Identity {
@@ -32,6 +45,19 @@ export function decodeTuning(b: Uint8Array): Tuning {
   if(b.length!==7||text.decode(b.subarray(0,4))!=="DPT1")throw new Error("Unsupported tuning settings format");
   const t={hfRepeatMs:b[4]|b[5]<<8,amDwellMs:b[6]};encodeTuning(t);return t;
 }
+const sqlByteKeys = ["profile","marginDb","stepDb","rssiHystDb","noiseOpen","noiseClose","ceiling","learnNoise"] as const;
+const sqlWordKeys = ["settleMs","openMs","closeMs","minOpenMs","learnMs"] as const;
+export function encodeSql(c:SqlConfig):Uint8Array {
+ if(!Number.isInteger(c.profile)||c.profile<0||c.profile>1)throw new Error("Invalid SQL profile");
+ for(const [key,label,lo,hi,step] of SQL_FIELDS)if(!Number.isInteger(c[key])||c[key]<lo||c[key]>hi||c[key]%step!==0)throw new Error(`Invalid ${label}`);
+ if(c.noiseOpen>=c.noiseClose||c.noiseClose>c.ceiling||c.learnNoise<c.noiseClose)throw new Error("Noise open must be below close; ceiling and learn noise must be at least close");
+ const b=new Uint8Array(22);b.set([68,80,83,49]);sqlByteKeys.forEach((k,i)=>b[4+i]=c[k]);
+ sqlWordKeys.forEach((k,i)=>{b[12+i*2]=c[k]&255;b[13+i*2]=c[k]>>8;});return b;
+}
+export function decodeSql(b:Uint8Array):SqlConfig {
+ if(b.length!==22||text.decode(b.subarray(0,4))!=="DPS1")throw new Error("Unsupported SQL settings format");
+ const c={} as SqlConfig;sqlByteKeys.forEach((k,i)=>c[k]=b[4+i]);sqlWordKeys.forEach((k,i)=>c[k]=b[12+i*2]|b[13+i*2]<<8);encodeSql(c);return c;
+}
 export function pathOf(code:number): string {
   if(code===0)return "";
   const n=code>>>12,p=[code>>>8&15,code>>>4&15,code&15];
@@ -46,9 +72,11 @@ export function codeOf(path:string):number {
   const p=s[0]==="0"?[...s.slice(1)].map(Number):[0,Number(s)];
   const c=(p.length<<12)|p.reduce((v,d,i)=>v|(d<<(8-4*i)),0);pathOf(c);return c;
 }
-export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);return JSON.stringify({format:"dipole-custom-settings",version:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
+export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.sql)encodeSql(s.sql);return JSON.stringify({format:"dipole-custom-settings",version:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
 export function restore(s:string): Custom {
- const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
+ const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
  const result:Custom={watch:f.watch,shortcuts:f.shortcuts};encode(result);
- if(f.version===2){if(!f.tuning)throw new Error("Missing tuning intervals");encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}return result;
+ if(f.version===2&&!f.tuning)throw new Error("Missing tuning intervals");
+ if(f.version>=2&&f.tuning){encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}
+ if(f.version===3){if(!f.sql)throw new Error("Missing SQL settings");result.sql=decodeSql(encodeSql(f.sql));}return result;
 }

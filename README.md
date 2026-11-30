@@ -19,6 +19,8 @@ application, when provided, has its own app identity and does not replace upstre
 
 ## Dipole additions
 
+- **Adaptive software squelch:** edit the learned-noise-floor profile, RSSI margin, noise gates and timing controls in Dipole settings on supporting firmware. Preferences travel with custom backups and codeplugs; learned floors stay in the radio’s RAM.
+
 - **13 radio display themes**, including the original four, eight additional colour/LCD palettes,
   and Olive LCD. The matching firmware provides the same choices in MENU 0 7 1.
 - **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
