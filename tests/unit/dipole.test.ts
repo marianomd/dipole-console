@@ -1,7 +1,21 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encode,decode,encodeTuning,decodeTuning,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
+import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
 import {buildCodeplug,readCodeplug,manifest} from "../../src/lib/codeplug.ts";
+
+test("receive preferences survive codeplug export without changing legacy custom records",async()=>{
+ const legacy={watch:4,shortcuts:Array(10).fill(0)};
+ const s={...legacy,receive:{powerLine:true,amFast:true},method:2};
+ assert.deepEqual(decodeReceive(encodeReceive(s.receive)),s.receive);
+ assert.deepEqual(encode(s),encode(legacy));
+ assert.deepEqual(restore(backup(s)),s);
+ assert.deepEqual(restore(backup(legacy)),legacy);
+ const parts={dipole:backup(s)},m=manifest(parts,{},"1.0.0");
+ const round=await readCodeplug(new Uint8Array(await(await buildCodeplug(parts,m)).arrayBuffer()));
+ assert.deepEqual(restore(round.parts.dipole!),s);
+ assert.throws(()=>decodeReceive(new Uint8Array([68,80,82,49,1,2])));
+ assert.throws(()=>encodeReceive({powerLine:1,amFast:false} as never));
+});
 test("custom LP and Watch survive a Dipole codeplug round trip",async()=>{
  const s={watch:4,shortcuts:Array(10).fill(0)};s.shortcuts[8]=codeOf("0 3 3");
  assert.equal(pathOf(s.shortcuts[8]),"033");assert.equal(codeOf("1"),0x2010);

@@ -21,6 +21,14 @@
     <label>AM dwell (ms)<input type="number" min="10" max="200" step="5" bind:value={dipole.value.tuning.amDwellMs} disabled={dipole.busy}/></label>
    </div>
   {/if}
+  {#if dipole.value.receive}
+   <fieldset><legend>Receive preferences</legend>
+    <label>AM scan<select aria-label="AM scan" bind:value={dipole.value.receive.amFast} disabled={dipole.busy}><option value={false}>Normal</option><option value={true}>Fast</option></select></label>
+    <p>Fast rejects clearly weak AM frequencies early. Possible signals keep full dwell and squelch confirmation; compare weak and short calls before relying on it.</p>
+    <label>HF AC filter<select aria-label="HF AC filter" bind:value={dipole.value.receive.powerLine} disabled={dipole.busy}><option value={false}>Off</option><option value={true}>On</option></select></label>
+    <p>100 Hz audio high-pass on SI4732 AM. In HF: hold 8 toggles it; SIDE1 + knob adjusts SSB/CW BFO and hold 2 resets BFO.</p>
+   </fieldset>
+  {/if}
   {#if dipole.value.sql}
    <fieldset>
     <legend>Squelch</legend>

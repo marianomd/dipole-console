@@ -2,6 +2,7 @@
 export const DIPOLE_RECORD = 0x70;
 export const WATCH = ["Off", "A+B", "A+B+C", "A+B+C+Zone", "Zone only"];
 export type Tuning = { hfRepeatMs: number; amDwellMs: number };
+export type ReceivePrefs = { powerLine: boolean; amFast: boolean };
 export type SqlConfig = {
  profile:number; marginDb:number; stepDb:number; rssiHystDb:number;
  noiseOpen:number; noiseClose:number; ceiling:number; learnNoise:number;
@@ -15,7 +16,7 @@ export const SQL_FIELDS = [
  ["openMs","Open confirm (ms)",10,250,10], ["closeMs","Close confirm (ms)",10,500,10],
  ["minOpenMs","Minimum open (ms)",0,1000,10], ["learnMs","Learn time (ms)",100,10000,100],
 ] as const;
-export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number };
+export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number; receive?:ReceivePrefs };
 export type Identity = { product: "dipole"; firmware: string; build: string; protocol: number; layout: number; state: number };
 const text = new TextDecoder();
 export function identity(b: Uint8Array): Identity {
@@ -44,6 +45,14 @@ export function encodeTuning(t: Tuning): Uint8Array {
 export function decodeTuning(b: Uint8Array): Tuning {
   if(b.length!==7||text.decode(b.subarray(0,4))!=="DPT1")throw new Error("Unsupported tuning settings format");
   const t={hfRepeatMs:b[4]|b[5]<<8,amDwellMs:b[6]};encodeTuning(t);return t;
+}
+export function encodeReceive(p:ReceivePrefs):Uint8Array {
+ if(typeof p.powerLine!=="boolean"||typeof p.amFast!=="boolean")throw new Error("Invalid receive preferences");
+ return new Uint8Array([68,80,82,49,Number(p.powerLine),Number(p.amFast)]);
+}
+export function decodeReceive(b:Uint8Array):ReceivePrefs {
+ if(b.length!==6||text.decode(b.subarray(0,4))!=="DPR1"||b[4]>1||b[5]>1)throw new Error("Unsupported receive preferences format");
+ return {powerLine:b[4]!==0,amFast:b[5]!==0};
 }
 const sqlByteKeys = ["profile","marginDb","stepDb","rssiHystDb","noiseOpen","noiseClose","ceiling","learnNoise"] as const;
 const sqlWordKeys = ["settleMs","openMs","closeMs","minOpenMs","learnMs"] as const;
@@ -86,12 +95,13 @@ export function codeOf(path:string):number {
   const p=s[0]==="0"?[...s.slice(1)].map(Number):[0,Number(s)];
   const c=(p.length<<12)|p.reduce((v,d,i)=>v|(d<<(8-4*i)),0);pathOf(c);return c;
 }
-export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
+export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.receive)encodeReceive(s.receive);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.receive?5:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
 export function restore(s:string): Custom {
- const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
+ const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4,5].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
  const result:Custom={watch:f.watch,shortcuts:f.shortcuts};encode(result);
  if(f.version===2&&!f.tuning)throw new Error("Missing tuning intervals");
  if(f.version>=2&&f.tuning){encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}
  if(f.version===3||f.sql){if(!f.sql)throw new Error("Missing SQL settings");result.sql=decodeSql(encodeSql(f.sql));}
- if(f.version===4){result.method=decodeMethod(encodeMethod(f.method));if(result.sql&&result.method!==0&&result.sql.profile!==result.method-1)throw new Error("SQL method and profile disagree");}return result;
+ if(f.version===4||f.method!==undefined){result.method=decodeMethod(encodeMethod(f.method));if(result.sql&&result.method!==0&&result.sql.profile!==result.method-1)throw new Error("SQL method and profile disagree");}
+ if(f.version===5){if(!f.receive)throw new Error("Missing receive preferences");result.receive=decodeReceive(encodeReceive(f.receive));}return result;
 }

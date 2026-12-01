@@ -2,7 +2,7 @@ import { radio } from "./radio.svelte";
 import { P } from "./core";
 import { RadioError } from "./link";
 import { saveAs } from "./download";
-import { DIPOLE_RECORD, identity, decode, encode, decodeTuning, encodeTuning, decodeSql, encodeSql, decodeMethod, encodeMethod, backup, restore, type Custom, type Identity } from "./dipole";
+import { DIPOLE_RECORD, identity, decode, encode, decodeTuning, encodeTuning, decodeReceive, encodeReceive, decodeSql, encodeSql, decodeMethod, encodeMethod, backup, restore, type Custom, type Identity } from "./dipole";
 
 export async function readCustom(): Promise<Custom | null> {
   const link=radio.connectedLink;if(!link)throw new Error("Connect to the radio first");
@@ -13,6 +13,8 @@ export async function readCustom(): Promise<Custom | null> {
     try{const s=await link.readRecord(DIPOLE_RECORD,3);if(s)result.sql=decodeSql(s);}
     catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
     try{const m=await link.readRecord(DIPOLE_RECORD,4);if(m)result.method=decodeMethod(m);}
+    catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
+    try{const p=await link.readRecord(DIPOLE_RECORD,5);if(p)result.receive=decodeReceive(p);}
     catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
     return result;
   }
@@ -42,16 +44,20 @@ class DipoleSettings {
     if(sql&&!before.sql)throw new Error("This firmware does not support adaptive SQL settings");
     const tuning=this.value.tuning?encodeTuning(this.value.tuning):null;
     if(tuning&&!before.tuning)throw new Error("This firmware does not support saved tuning intervals");
+    const receive=this.value.receive?encodeReceive(this.value.receive):null;
+    if(receive&&!before.receive)throw new Error("This firmware does not support receive preferences");
     const saved=await saveAs(`dipole-custom-backup-${Date.now()}.json`,new Blob([backup(before)],{type:"application/json"}));
     if(!saved){this.note="Cancelled; radio unchanged";return;}
     if(sql)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,3,0,0,0,sql.length,0,...sql]));
     if(method)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,4,0,0,0,method.length,0,...method]));
     if(tuning)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,2,0,0,0,tuning.length,0,...tuning]));
+    if(receive)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,5,0,0,0,receive.length,0,...receive]));
     await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,0,0,0,0,want.length,0,...want]));
     const back=await readCustom();if(!back||!encode(back).every((x,i)=>x===want[i]))throw new Error("Readback differs; keep the backup");
     if(tuning&&(!back.tuning||!encodeTuning(back.tuning).every((x,i)=>x===tuning[i])))throw new Error("Timing readback differs; keep the backup");
     if(sql&&(!back.sql||!encodeSql(back.sql).every((x,i)=>x===sql[i])))throw new Error("SQL readback differs; keep the backup");
     if(method&&back.method!==this.value.method)throw new Error("Method readback differs; keep the backup");
+    if(receive&&(!back.receive||!encodeReceive(back.receive).every((x,i)=>x===receive[i])))throw new Error("Receive preferences readback differs; keep the backup");
     this.base=back;this.value=structuredClone(back);this.note="Written and readback verified";
   }catch(e){this.error=(e as Error).message;}finally{this.busy=false;radio.busy="";}}
 }
