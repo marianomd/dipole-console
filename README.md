@@ -8,10 +8,10 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 Console **1.0.1** fixes the Windows startup failure in 1.0.0. It uses the same bundled **Dipole 1.0.0 firmware**; the desktop fix requires no radio firmware change.
 
-**Windows:** download [Dipole Console 1.0.1 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.1-windows-x64.exe)
+**Windows:** download [Dipole Console 1.0.2 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.1/dipole-console-1.0.2-windows-x64.exe)
 from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
 
-The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.0/dipole-console-1.0.0-html.zip)
+The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.1/dipole-console-1.0.2-html.zip)
 is available as a browser alternative: extract it and open `dipole-console.html` in desktop Chrome or Edge.
 Both distributions include the matching signed Dipole firmware, backup reader and restorer. The HTML ZIP
 also includes the complete offline user guide. Downloads are mirrored in [Console releases](https://github.com/marianomd/dipole-console/releases).
@@ -23,7 +23,7 @@ Follow the guided backup/install procedure and keep the cable connected until ve
 ## Dipole additions
 
 - **AM scan Normal/Fast and HF AC filter:** development builds support the optional saved receive
-  preferences on firmware newer than 1.0.0. Controls appear only when the radio supports them; custom
+  preferences on firmware 1.0.1. Controls appear only when the radio supports them; custom
   backup v5 includes both, with older backup formats still accepted. Manual BFO remains in the radio's HF memory.
 
 - **HF scope:** edit saved SI4732 scope bars, point spacing and extra settling on supporting firmware.

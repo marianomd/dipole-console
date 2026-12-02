@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ferrite-core",
  "ferrite-ui",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-console-app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "btleplug",
  "ferrite-console-core",
@@ -1043,7 +1043,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-console-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "ferrite-app",
  "ferrite-core",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-console-wasm"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "ferrite-console-core",
  "serde",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "uafsk",
  "udsc",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-store"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ferrite-app",
  "ferrite-core",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ferrite-core",
  "ufmt",
