@@ -1,7 +1,33 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
+import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeHfScope,decodeHfScope,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
 import {buildCodeplug,readCodeplug,manifest} from "../../src/lib/codeplug.ts";
+
+test("HF scope preserves reserved bytes and travels in version7 backups",async()=>{
+ const hfScope={reserved:[0,1,2,0,60,0,4],bars:30,stepKhz:5,settleMs:20};
+ const s={watch:4,shortcuts:Array(10).fill(0),receive:{powerLine:true,amFast:false},hfScope};
+ const b=encodeHfScope(hfScope);
+ assert.equal(b.length,16);assert.deepEqual(decodeHfScope(b),hfScope);
+ assert.deepEqual(Array.from(b),[68,80,69,49,0,1,2,0,60,0,4,30,244,1,20,0]);
+ assert.equal(JSON.parse(backup(s)).version,7);assert.deepEqual(restore(backup(s)),s);
+ const parts={dipole:backup(s)},m=manifest(parts,{},"1.0.0");
+ const round=await readCodeplug(new Uint8Array(await(await buildCodeplug(parts,m)).arrayBuffer()));
+ assert.deepEqual(restore(round.parts.dipole!),s);
+ for(const key of ["bars","stepKhz","settleMs"])assert.throws(()=>encodeHfScope({...hfScope,[key]:NaN}));
+ for(const reserved of [[],[256,0,0,0,0,0,0],[NaN,0,0,0,0,0,0]])assert.throws(()=>encodeHfScope({...hfScope,reserved}));
+ assert.throws(()=>decodeHfScope(b.subarray(0,15)));
+ assert.throws(()=>encodeHfScope({...hfScope,stepKhz:1.5}));
+ assert.equal(restore(backup({watch:0,shortcuts:Array(10).fill(0)})).hfScope,undefined);
+});
+test("legacy version6 scope imports its entire reserved prefix",()=>{
+ const legacy={format:"dipole-custom-settings",version:6,watch:4,shortcuts:Array(10).fill(0),experiments:{txModes:[0,1,2,0],txDepth:60,txSpan:1024,hfBars:60,hfStepKhz:10,hfSettleMs:25}};
+ const imported=restore(JSON.stringify(legacy));
+ assert.deepEqual(imported.hfScope,{reserved:[0,1,2,0,60,0,4],bars:60,stepKhz:10,settleMs:25});
+ assert.equal("experiments" in imported,false);
+ assert.deepEqual(restore(backup(imported)),imported);
+ assert.throws(()=>restore(JSON.stringify({...legacy,experiments:null})));
+ assert.throws(()=>restore(JSON.stringify({...legacy,version:7})));
+});
 
 test("receive preferences survive codeplug export without changing legacy custom records",async()=>{
  const legacy={watch:4,shortcuts:Array(10).fill(0)};

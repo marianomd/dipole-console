@@ -3,6 +3,7 @@ export const DIPOLE_RECORD = 0x70;
 export const WATCH = ["Off", "A+B", "A+B+C", "A+B+C+Zone", "Zone only"];
 export type Tuning = { hfRepeatMs: number; amDwellMs: number };
 export type ReceivePrefs = { powerLine: boolean; amFast: boolean };
+export type HfScopePrefs = { reserved:number[]; bars:number; stepKhz:number; settleMs:number };
 export type SqlConfig = {
  profile:number; marginDb:number; stepDb:number; rssiHystDb:number;
  noiseOpen:number; noiseClose:number; ceiling:number; learnNoise:number;
@@ -16,7 +17,7 @@ export const SQL_FIELDS = [
  ["openMs","Open confirm (ms)",10,250,10], ["closeMs","Close confirm (ms)",10,500,10],
  ["minOpenMs","Minimum open (ms)",0,1000,10], ["learnMs","Learn time (ms)",100,10000,100],
 ] as const;
-export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number; receive?:ReceivePrefs };
+export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number; receive?:ReceivePrefs; hfScope?:HfScopePrefs };
 export type Identity = { product: "dipole"; firmware: string; build: string; protocol: number; layout: number; state: number };
 const text = new TextDecoder();
 export function identity(b: Uint8Array): Identity {
@@ -53,6 +54,22 @@ export function encodeReceive(p:ReceivePrefs):Uint8Array {
 export function decodeReceive(b:Uint8Array):ReceivePrefs {
  if(b.length!==6||text.decode(b.subarray(0,4))!=="DPR1"||b[4]>1||b[5]>1)throw new Error("Unsupported receive preferences format");
  return {powerLine:b[4]!==0,amFast:b[5]!==0};
+}
+export function encodeHfScope(p:HfScopePrefs):Uint8Array {
+ if(!Array.isArray(p.reserved)||p.reserved.length!==7||p.reserved.some(v=>!Number.isInteger(v)||v<0||v>255))throw new Error("Invalid HF scope reserved bytes");
+ if(![30,60,120].includes(p.bars)||!Number.isInteger(p.stepKhz)||p.stepKhz<1||p.stepKhz>500||!Number.isInteger(p.settleMs)||p.settleMs<10||p.settleMs>500)throw new Error("Invalid HF scope settings");
+ const b=new Uint8Array(16);b.set([68,80,69,49,...p.reserved,p.bars]);
+ const step=p.stepKhz*100;b[12]=step&255;b[13]=step>>8;b[14]=p.settleMs&255;b[15]=p.settleMs>>8;return b;
+}
+export function decodeHfScope(b:Uint8Array):HfScopePrefs {
+ if(b.length!==16||text.decode(b.subarray(0,4))!=="DPE1")throw new Error("Unsupported HF scope format");
+ const p={reserved:Array.from(b.subarray(4,11)),bars:b[11],stepKhz:(b[12]|b[13]<<8)/100,settleMs:b[14]|b[15]<<8};
+ encodeHfScope(p);return p;
+}
+// Import the earlier optional record without interpreting its reserved prefix.
+function legacyScope(p:{txModes:number[];txDepth:number;txSpan:number;hfBars:number;hfStepKhz:number;hfSettleMs:number}):HfScopePrefs {
+ if(!p||!Array.isArray(p.txModes)||p.txModes.length!==4||p.txModes.some(v=>!Number.isInteger(v)||v<0||v>2)||!Number.isInteger(p.txDepth)||p.txDepth<10||p.txDepth>90||!Number.isInteger(p.txSpan)||p.txSpan<128||p.txSpan>2048)throw new Error("Invalid legacy optional settings");
+ return decodeHfScope(encodeHfScope({reserved:[...p.txModes,p.txDepth,p.txSpan&255,p.txSpan>>8],bars:p.hfBars,stepKhz:p.hfStepKhz,settleMs:p.hfSettleMs}));
 }
 const sqlByteKeys = ["profile","marginDb","stepDb","rssiHystDb","noiseOpen","noiseClose","ceiling","learnNoise"] as const;
 const sqlWordKeys = ["settleMs","openMs","closeMs","minOpenMs","learnMs"] as const;
@@ -95,13 +112,16 @@ export function codeOf(path:string):number {
   const p=s[0]==="0"?[...s.slice(1)].map(Number):[0,Number(s)];
   const c=(p.length<<12)|p.reduce((v,d,i)=>v|(d<<(8-4*i)),0);pathOf(c);return c;
 }
-export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.receive)encodeReceive(s.receive);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.receive?5:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
+export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.receive)encodeReceive(s.receive);if(s.hfScope)encodeHfScope(s.hfScope);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.hfScope?7:s.receive?5:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
 export function restore(s:string): Custom {
- const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4,5].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
+ const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4,5,6,7].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
  const result:Custom={watch:f.watch,shortcuts:f.shortcuts};encode(result);
  if(f.version===2&&!f.tuning)throw new Error("Missing tuning intervals");
  if(f.version>=2&&f.tuning){encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}
  if(f.version===3||f.sql){if(!f.sql)throw new Error("Missing SQL settings");result.sql=decodeSql(encodeSql(f.sql));}
  if(f.version===4||f.method!==undefined){result.method=decodeMethod(encodeMethod(f.method));if(result.sql&&result.method!==0&&result.sql.profile!==result.method-1)throw new Error("SQL method and profile disagree");}
- if(f.version===5){if(!f.receive)throw new Error("Missing receive preferences");result.receive=decodeReceive(encodeReceive(f.receive));}return result;
+ if(f.version===5&&!f.receive)throw new Error("Missing receive preferences");
+ if(f.version>=5&&f.receive)result.receive=decodeReceive(encodeReceive(f.receive));
+ if(f.version===6){if(!f.experiments)throw new Error("Missing legacy optional settings");result.hfScope=legacyScope(f.experiments);}
+ if(f.version===7){if(!f.hfScope)throw new Error("Missing HF scope settings");result.hfScope=decodeHfScope(encodeHfScope(f.hfScope));}return result;
 }

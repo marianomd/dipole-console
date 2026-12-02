@@ -29,6 +29,16 @@
     <p>100 Hz audio high-pass on SI4732 AM. In HF: hold 8 toggles it; SIDE1 + knob adjusts SSB/CW BFO and hold 2 resets BFO.</p>
    </fieldset>
   {/if}
+  {#if dipole.value.hfScope}
+   <fieldset><legend>HF scope</legend>
+    <p>A sequential SI4732 sweep. Sweep is muted; stop to listen. The SSB patch stays loaded.</p>
+    <div class="keys">
+     <label>Bars<select aria-label="HF scope bars" bind:value={dipole.value.hfScope.bars} disabled={dipole.busy}>{#each [30,60,120] as bars}<option value={bars}>{bars}</option>{/each}</select></label>
+     <label>Step (kHz)<input aria-label="HF scope step" type="number" min="1" max="500" bind:value={dipole.value.hfScope.stepKhz} disabled={dipole.busy}/></label>
+     <label>Extra settle (ms)<input aria-label="HF scope settle" type="number" min="10" max="500" step="5" bind:value={dipole.value.hfScope.settleMs} disabled={dipole.busy}/></label>
+    </div>
+   </fieldset>
+  {/if}
   {#if dipole.value.sql}
    <fieldset>
     <legend>Squelch</legend>

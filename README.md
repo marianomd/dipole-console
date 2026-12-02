@@ -26,6 +26,10 @@ Follow the guided backup/install procedure and keep the cable connected until ve
   preferences on firmware newer than 1.0.0. Controls appear only when the radio supports them; custom
   backup v5 includes both, with older backup formats still accepted. Manual BFO remains in the radio's HF memory.
 
+- **HF scope:** edit saved SI4732 scope bars, point spacing and extra settling on supporting firmware.
+  Backup v7 carries these optional fields and preserves reserved bytes; v1–v6 remain readable. Unsupported
+  targets are detected before restore writes begin. Editing these preferences never transmits.
+
 - **Unified Squelch method:** Chip, Calibrated and Adaptive share one selector; parameters are disabled outside Adaptive. New method backups require supporting firmware and are verified after writing.
 - **Adaptive software squelch:** edit the learned-noise-floor profile, RSSI margin, noise gates and timing controls in Dipole settings on supporting firmware. Preferences travel with custom backups and codeplugs; learned floors stay in the radio’s RAM.
 

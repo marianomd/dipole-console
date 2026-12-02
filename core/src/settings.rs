@@ -340,7 +340,8 @@ pub const DUMP_SETTINGS_END: &str = "# Zones";
 pub const NOT_READ: &str = "not read from the radio";
 
 /// These values use Dipole's optional custom records and the Dipole settings editor.
-const DIPOLE_CUSTOM_IDS: [&str; 23] = [
+const DIPOLE_CUSTOM_IDS: [&str; 26] = [
+    "0 3 9 1", "0 3 9 2", "0 3 9 3",
     "0 9 5", "0 9 5 1", "0 9 5 2", "0 9 5 3", "0 9 5 4", "0 9 5 5", "0 9 5 6", "0 9 5 7",
     "0 1 6 5", "0 1 6 8", "0 1 7 1", "0 1 7 2", "0 1 7 3", "0 1 7 4", "0 1 7 5", "0 1 7 6", "0 1 7 7",
     "0 1 8 1", "0 1 8 2", "0 1 8 3", "0 1 8 4", "0 1 9 1", "0 1 9 2",
