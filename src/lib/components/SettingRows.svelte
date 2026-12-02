@@ -3,6 +3,7 @@
   // its menu number, name and control (a choice, a level, typed text, read only with its reason, or a link to the
   // page that edits it). Radio Settings and APRS settings both show their records with it; the values and choices
   // are the core's.
+  import type { Snippet } from "svelte";
   import type { SettingItem } from "../core";
 
   type Item = Omit<SettingItem, "kind"> & { kind: SettingItem["kind"] | "link"; href?: string };
@@ -13,7 +14,19 @@
     refused,
     busy,
     change,
-  }: { groups: Group[]; dirty: Set<string>; refused: Record<string, string>; busy: boolean; change: (id: string, value: string) => void } = $props();
+    index = true,
+    after,
+  }: {
+    groups: Group[];
+    dirty: Set<string>;
+    refused: Record<string, string>;
+    busy: boolean;
+    change: (id: string, value: string) => void;
+    /** The index of the groups beside them (off for one short group, as Decoders › Pager's settings). */
+    index?: boolean;
+    /** Something of the page's own at a group's end (Radio Settings: the airline table under ACARS). */
+    after?: Snippet<[Group]>;
+  } = $props();
 
   function jump(path: string) {
     document.getElementById(`g-${path}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -28,7 +41,8 @@
   }
 </script>
 
-<div class="layout">
+<div class="layout" class:flat={!index}>
+  {#if index}
   <nav class="index" aria-label="Setting groups">
     {#each groups as g (g.path)}
       <button class="ix" onclick={() => jump(g.path)}>
@@ -38,6 +52,7 @@
       </button>
     {/each}
   </nav>
+  {/if}
   <div class="groups">
     {#each groups as g (g.path)}
       <section class="group" id={`g-${g.path}`} aria-label={g.name}>
@@ -87,6 +102,7 @@
           </div>
         {/if}
         {#if g.note}<p class="gnote">{g.note}</p>{/if}
+        {@render after?.(g)}
       </section>
     {/each}
   </div>
@@ -98,6 +114,9 @@
     grid-template-columns: 220px minmax(0, 760px);
     gap: 28px;
     align-items: start;
+  }
+  .layout.flat {
+    grid-template-columns: minmax(0, 760px);
   }
   .index {
     position: sticky;

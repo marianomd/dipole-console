@@ -30,6 +30,11 @@ Follow the guided backup/install procedure and keep the cable connected until ve
   Backup v7 carries these optional fields and preserves reserved bytes; v1–v6 remain readable. Unsupported
   targets are detected before restore writes begin. Editing these preferences never transmits.
 
+- **Pager names:** read, edit and back up up to 16 capcode/name pairs on supporting firmware. Pager settings
+  and decoded pages are grouped under Decoders. The new optional list is kept in custom codeplugs.
+- **Colour palette:** the additional monochrome theme and its saved colour appear with Radio Settings.
+  Existing Dipole theme IDs, LP assignments and receiver preferences are preserved.
+
 - **Unified Squelch method:** Chip, Calibrated and Adaptive share one selector; parameters are disabled outside Adaptive. New method backups require supporting firmware and are verified after writing.
 - **Adaptive software squelch:** edit the learned-noise-floor profile, RSSI margin, noise gates and timing controls in Dipole settings on supporting firmware. Preferences travel with custom backups and codeplugs; learned floors stay in the radio’s RAM.
 

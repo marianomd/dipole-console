@@ -1,7 +1,7 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    answers, aprs, aprs_settings, channels, chirp, demo, ffw, firmware, install, keys, library, lists, liveview, log, plan,
+    airlines, answers, aprs, aprs_settings, channels, chirp, demo, ffw, firmware, install, keys, library, lists, liveview, log, plan,
     migrate, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
 };
 use wasm_bindgen::prelude::*;
@@ -116,7 +116,7 @@ pub fn protocol() -> String {
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
                   "QUICK": what::QUICK, "WAYPOINT": what::WAYPOINT, "DTMF": what::DTMF, "PRESET_SKIPS": what::PRESET_SKIPS,
-                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN },
+                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME },
         "limits": { "channels": channels::MAX_CHANNELS, "zones": ferrite_console_core::radioside::MAX_ZONES, "zoneCap": channels::ZONE_CAP,
                     "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX },
         "protocol": ferrite_console_core::link::PROTOCOL,
@@ -366,6 +366,26 @@ pub fn dtmf_record(m: &str) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen]
 pub fn dtmf_from_record(rec: &[u8]) -> Option<String> {
     lists::dtmf_from_record(rec).map(|m| json(&m))
+}
+
+/// LINK-75: a `WRITE_MANY` record of `what` 17 for a pager name (`{capcode, name}`, JSON; `null` clears the place).
+#[wasm_bindgen]
+pub fn pager_record(n: &str) -> Result<Vec<u8>, JsError> {
+    let n: Option<lists::PagerName> = from_json(n, "pager name")?;
+    Ok(lists::pager_record(n.as_ref()))
+}
+
+/// LINK-75: a `READ_MANY` record of `what` 17 as `{capcode, name}` (JSON), or undefined.
+#[wasm_bindgen]
+pub fn pager_from_record(rec: &[u8]) -> Option<String> {
+    lists::pager_from_record(rec).map(|n| json(&n))
+}
+
+/// LINK-75: why the radio would refuse a pager name (`{capcode, name}`, JSON), or undefined.
+#[wasm_bindgen]
+pub fn pager_check(n: &str) -> Result<Option<String>, JsError> {
+    let n: lists::PagerName = from_json(n, "pager name")?;
+    Ok(lists::check_pager(&n))
 }
 
 /// TEXT-7: the factory quick messages (JSON list).
@@ -621,6 +641,12 @@ pub fn settings_home(record: &[u8]) -> Option<u16> {
     settings::home_channel(record)
 }
 
+/// GPS-16 (0 6 4): the radio's units (0 metric, 1 imperial, 2 nautical).
+#[wasm_bindgen]
+pub fn settings_units(record: &[u8]) -> u8 {
+    settings::units(record)
+}
+
 /// One setting changed (`id`: "0 7 1", or a text field's name) to a value as the menu shows it: `{record,
 /// extras}`, or the radio's reason.
 #[wasm_bindgen]
@@ -781,6 +807,16 @@ impl FfwFile {
         let steps = ffw::write_plan(&f.parts).map_err(|e| JsError::new(&e))?;
         Ok(FfwFile { f, steps })
     }
+    /// ACARS-6.1 (decision 495): the airline list's CSV (data.ferritefw.dev's) packed, as one part to write the way
+    /// an update's parts go (then the stamp). Throws when the list doesn't read.
+    pub fn airlines(csv: &str) -> Result<FfwFile, JsError> {
+        let (f, steps) = airlines::update(csv).map_err(|e| JsError::new(&e))?;
+        Ok(FfwFile { f, steps })
+    }
+    /// The first part's first `n` bytes (the airline table's header, to compare with the radio's).
+    pub fn head(&self, n: usize) -> Vec<u8> {
+        self.f.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
+    }
     /// `{version, build, kind, layout, signed, parts: [{file, addr, size}]}`.
     pub fn summary(&self) -> String {
         let m = &self.f.manifest;
@@ -814,6 +850,13 @@ impl FfwFile {
     pub fn region(&self, i: usize) -> String {
         self.steps[i].region.clone()
     }
+}
+
+/// ACARS-6.1: an airline table's header (its first 16 bytes, read from the radio or packed here) as
+/// `{rows, crc, rows_at, rows_len}`, or `null` when it isn't one (none on the radio).
+#[wasm_bindgen]
+pub fn airlines_header(h: &[u8]) -> String {
+    json(&airlines::header(h))
 }
 
 // The Install page (`ferrite_console_core::install`): the reader's backup, SSB, back to stock.

@@ -86,7 +86,7 @@ export type Protocol = {
   msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
-  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN", number>;
+  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME", number>;
   /** The link protocol this Console speaks (decision 385: 1 until Ferrite 0.9; a radio on another is only updated). */
   protocol: number;
   /** LINK-35.2: HELLO's capability bits (only what differs by build or session). */
@@ -310,6 +310,11 @@ export const waypointWrites = (old: Waypoint[], want: Waypoint[]): { index: numb
 export const dtmfRecord = (m: DtmfMemory | null): Uint8Array => wasm.dtmf_record(js(m));
 export const dtmfFromRecord = (rec: Uint8Array): DtmfMemory | null => parsed(wasm.dtmf_from_record(rec));
 export const dtmfCheck = (m: DtmfMemory): string | undefined => wasm.dtmf_check(js(m)) ?? undefined;
+/** DEC-24, LINK-75: a pager name: a capcode and its name (1-12 characters). */
+export type PagerName = { capcode: number; name: string };
+export const pagerRecord = (n: PagerName | null): Uint8Array => wasm.pager_record(js(n));
+export const pagerFromRecord = (rec: Uint8Array): PagerName | null => parsed(wasm.pager_from_record(rec));
+export const pagerCheck = (n: PagerName): string | undefined => wasm.pager_check(js(n)) ?? undefined;
 // Satellite mode (LINK-63 – LINK-65, SAT-2, SAT-18, SAT-21): core/src/sats.rs and wmm.rs.
 
 /** A transponder as the lists show it: Hz; tones as text ("" none); kind Voice, APRS or Beacon. */
@@ -448,6 +453,8 @@ export type Restored = { record: number[]; extras: Extras; saved: string; radio:
 
 /** CHAN-17: the home channel the settings record names (1-1000), or null. */
 export const settingsHome = (record: Uint8Array): number | null => wasm.settings_home(record) ?? null;
+/** GPS-16 (0 6 4): 0 metric, 1 imperial, 2 nautical. */
+export const settingsUnits = (record: Uint8Array): number => wasm.settings_units(record);
 /** CHAN-17 (decision 347): `record` with its home channel set (1-1000, or null for none). */
 export const settingsWithHome = (record: Uint8Array, home: number | null): Uint8Array => wasm.settings_with_home(record, home ?? undefined);
 export const settingsView = (record: Uint8Array, extras: Extras): SettingsView => JSON.parse(wasm.settings_view(record, js(extras)));
@@ -689,6 +696,9 @@ export type MigratePlan = wasm.MigratePlan;
 /** A checked update file, `.ffw` (core/src/ffw.rs; ferrite decision 335): its image and its SPI parts' writes. */
 export const FfwFile = wasm.FfwFile;
 export type FfwFile = wasm.FfwFile;
+/** ACARS-6.1: an airline table's header (16 bytes: the radio's, or `FfwFile.airlines(csv).head(16)`), or null. */
+export type AirlineTable = { rows: number; crc: number; rows_at: number; rows_len: number };
+export const airlinesHeader = (h: Uint8Array): AirlineTable | null => JSON.parse(wasm.airlines_header(h));
 export type FfwSummary = {
   version: string;
   build: string;

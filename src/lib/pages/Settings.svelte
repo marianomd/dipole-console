@@ -7,6 +7,7 @@
   import { atLeast } from "../version";
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import SettingRows from "../components/SettingRows.svelte";
+  import AirlineTableRow from "../components/AirlineTableRow.svelte";
   import { settings } from "../settings.svelte";
   import { radio } from "../radio.svelte";
   import { backUp, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
@@ -125,7 +126,11 @@
 
   <DipoleSettings />
   {#if view}
-    <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)} />
+    <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)}>
+      {#snippet after(g)}
+        {#if g.path === "acars"}<AirlineTableRow />{/if}
+      {/snippet}
+    </SettingRows>
   {/if}
 </div>
 

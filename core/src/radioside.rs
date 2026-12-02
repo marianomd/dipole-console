@@ -33,6 +33,8 @@ pub struct MemStore {
     pub dtmf: RefCell<[(Option<Dtmf>, Buf<10>); DTMF_MEMS as usize]>,
     /// The optional ACARS frequency record, separate from the common settings bytes.
     pub acars_own: RefCell<[u32; ferrite_app::acars::OWN]>,
+    /// The pager names (DEC-24, LINK-75).
+    pub pager: RefCell<[Option<ferrite_app::pager::PagerName>; ferrite_app::pager::NAMES as usize]>,
     /// The event log, newest first, and how many were ever logged (the sequence numbers, LINK-42, LINK-57).
     pub events: RefCell<Vec<Event>>,
     pub logged: Cell<u32>,
@@ -156,6 +158,9 @@ impl Data for MemStore {
     fn acars_own(&self) -> [u32; ferrite_app::acars::OWN] {
         *self.acars_own.borrow()
     }
+    fn pager_name(&self, i: u8) -> Option<ferrite_app::pager::PagerName> {
+        self.pager.borrow().get(i as usize).copied().flatten()
+    }
     fn events(&self) -> u16 {
         self.events.borrow().len() as u16
     }
@@ -252,6 +257,7 @@ impl Data for MemStore {
                 *self.acars_own.borrow_mut() = own;
                 true
             }
+            Op::PagerName(i, n) => self.pager.borrow_mut().get_mut(i as usize).map(|x| *x = n).is_some(),
             Op::RenameZone(z, name) => self.zones.borrow_mut().get_mut(z as usize).map(|x| x.0 = name).is_some(),
             // CHAN-12: its channels go to no zone; the last zone goes away (as the sample store does it).
             Op::DeleteZone(z) => {

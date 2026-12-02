@@ -34,6 +34,8 @@
   import AprsWaypoints from "./lib/pages/AprsWaypoints.svelte";
   import DtmfMemories from "./lib/pages/DtmfMemories.svelte";
   import Satellites from "./lib/pages/Satellites.svelte";
+  import Pager from "./lib/pages/Pager.svelte";
+  import PagerNames from "./lib/pages/PagerNames.svelte";
   import { satellites } from "./lib/satellites.svelte";
   import { lists } from "./lib/lists.svelte";
   import { loadCore, P } from "./lib/core";
@@ -45,7 +47,7 @@
   import { route } from "./lib/route.svelte";
 
   // The sidebar: the jobs first, then More. A section with `tabs` covers several pages, shown as tabs above them
-  // (Radio Settings, APRS, Firmware); its link opens the first.
+  // (Radio Settings, APRS, Decoders, Firmware); its link opens the first.
   type Page = { id: string; name: string; soon?: string };
   type Section = { id: string; name: string; tabs?: Page[] };
   const sections: Section[] = [
@@ -70,6 +72,15 @@
         { id: "aprs-waypoints", name: "Waypoints" },
         { id: "aprs-contacts", name: "Contacts" },
         { id: "aprs-settings", name: "Settings" },
+      ],
+    },
+    // The radio's decoders, a tab each (ACARS, SAME and DSC to come).
+    {
+      id: "decoders",
+      name: "Decoders",
+      tabs: [
+        { id: "decoders-pager", name: "Pager" },
+        { id: "decoders-pager-names", name: "Pager names" },
       ],
     },
     { id: "satellites", name: "Satellites" },
@@ -141,7 +152,7 @@
   (window as unknown as { ferrite: unknown }).ferrite = { radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
-    id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : 0;
+    id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;
   if (DEV_TOOLS && params.has("demo")) {
     void radio.connect("demo").then(async () => {
       for (const k of (params.get("press") ?? "").split(",").filter(Boolean)) {
@@ -259,6 +270,10 @@
         <DtmfMemories />
       {:else if page === "satellites"}
         <Satellites />
+      {:else if page === "decoders-pager"}
+        <Pager />
+      {:else if page === "decoders-pager-names"}
+        <PagerNames />
       {/if}
     </main>
   </div>
