@@ -22,6 +22,14 @@ const [
   restorer = join(root, "../ferrite/target/ferrite-restorer.btf"),
 ] = process.argv.slice(2);
 const out = join(root, "public/firmware");
+if (ferrite.endsWith(".ffw")) {
+  const z = readFileSync(ferrite);
+  const at = 30 + z.readUInt16LE(26) + z.readUInt16LE(28);
+  const firmwareVersion = JSON.parse(z.subarray(at, at + z.readUInt32LE(18)).toString("utf8")).version;
+  const consoleVersion = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+  if (firmwareVersion !== consoleVersion)
+    throw new Error(`Firmware ${firmwareVersion} and Console ${consoleVersion} must have the same release version`);
+}
 // Only what the manifest lists: older runs' leftovers (bench or test images) never ride along.
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

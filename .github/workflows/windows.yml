@@ -2,15 +2,10 @@ name: Dipole Console Windows
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: Console release tag to build and upload
+      version:
+        description: Shared firmware and Console release version
         required: true
-        default: dipole-console-v1.0.2
-        type: string
-      firmware_tag:
-        description: Firmware release tag to bundle
-        required: true
-        default: dipole-v1.0.1
+        default: '1.0.3'
         type: string
 permissions:
   contents: write
@@ -21,15 +16,16 @@ jobs:
     env:
       FERRITE_PRODUCT_NAME: DIPOLE
       GH_TOKEN: ${{ github.token }}
-      RELEASE: ${{ inputs.release_tag }}
-      FIRMWARE_RELEASE: ${{ inputs.firmware_tag }}
+      RELEASE: dipole-console-v${{ inputs.version }}
+      FIRMWARE_RELEASE: dipole-v${{ inputs.version }}
+      PRODUCT_VERSION: ${{ inputs.version }}
     steps:
       - name: Preserve signed fixture bytes
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           path: console
-          ref: ${{ inputs.release_tag }}
+          ref: ${{ env.RELEASE }}
       - name: Firmware revision
         id: firmware
         shell: pwsh
@@ -48,6 +44,9 @@ jobs:
         with:
           toolchain: '1.99'
           targets: wasm32-unknown-unknown
+      - name: Verify shared release version and source pin
+        working-directory: console
+        run: python ../ferrite/tools/release-version.py --console . --expect $env:PRODUCT_VERSION --check-pin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: console
@@ -66,7 +65,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $manifest = Get-Content -LiteralPath ../ferrite/target/manifest.json -Raw | ConvertFrom-Json
           $revision = (Get-Content -LiteralPath firmware-revision).Trim()
-          if ($manifest.build -ne $revision.Substring(0, 7) -or $manifest.product -ne 'dipole' -or $manifest.kind -ne 'tx') {
+          if ($manifest.version -ne $env:PRODUCT_VERSION -or $manifest.build -ne $revision.Substring(0, 7) -or $manifest.product -ne 'dipole' -or $manifest.kind -ne 'tx') {
             throw 'Bundled firmware does not match the pinned Dipole revision'
           }
           $image = Get-ChildItem -LiteralPath ../ferrite/target -Filter 'dipole-*.ffw'
