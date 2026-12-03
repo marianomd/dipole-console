@@ -6,7 +6,7 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-Console **1.0.1** fixes the Windows startup failure in 1.0.0. It uses the same bundled **Dipole 1.0.0 firmware**; the desktop fix requires no radio firmware change.
+The published **Console 1.0.2** pairs with **Dipole 1.0.1**. Development source tracks the newer firmware pin; its additional settings will ship in the next matching release.
 
 **Windows:** download [Dipole Console 1.0.2 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.1/dipole-console-1.0.2-windows-x64.exe)
 from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
@@ -22,7 +22,11 @@ Follow the guided backup/install procedure and keep the cable connected until ve
 
 ## Dipole additions
 
-- **AM scan Normal/Fast and HF AC filter:** development builds support the optional saved receive
+Development source adds the Ultraviolet Colour palette and **0 7 3 5, Airband 8.33** (ICAO name/Frequency),
+with native 427-byte settings and supported older-record imports. **0 7 3 4, Colour** keeps its existing path.
+These additions require the next matching firmware/Console release; published downloads remain unchanged.
+
+- **AM scan Normal/Fast and HF AC filter:** supporting firmware provides the optional saved receive
   preferences on firmware 1.0.1. Controls appear only when the radio supports them; custom
   backup v5 includes both, with older backup formats still accepted. Manual BFO remains in the radio's HF memory.
 
@@ -38,7 +42,7 @@ Follow the guided backup/install procedure and keep the cable connected until ve
 - **Unified Squelch method:** Chip, Calibrated and Adaptive share one selector; parameters are disabled outside Adaptive. New method backups require supporting firmware and are verified after writing.
 - **Adaptive software squelch:** edit the learned-noise-floor profile, RSSI margin, noise gates and timing controls in Dipole settings on supporting firmware. Preferences travel with custom backups and codeplugs; learned floors stay in the radio’s RAM.
 
-- **13 radio display themes**, including the original four, eight additional colour/LCD palettes,
+- **14 radio display themes**, including the original four and Colour, eight additional colour/LCD palettes,
   and Olive LCD. The matching firmware provides the same choices in MENU 0 7 1.
 - **Radio Settings > 0 1 6 6, Channel SQL:** Ignore uses the slot's SQL on all memories; Use enables saved
   channel overrides. Requires matching beta2 firmware; the control is hidden on older firmware.
@@ -81,6 +85,10 @@ commit used for this release. Check out that revision before building; use the t
 See [DEVELOPING.md](DEVELOPING.md) for dependencies and build commands. `npm run build:single` creates the
 standalone distribution; `npm run build:app` prepares the native frontend. Normal firmware builds use `tx`,
 not the diagnostic `tx-bench` variant.
+
+Each release states **Up to date with Ferrite X.Y.Z** and lists any included post-release improvements.
+Generate that block with `python tools/upstream-notes.py` in the firmware checkout at `firmware-revision`;
+the firmware release also carries the verified block as `UPSTREAM.md`.
 
 Bugs and ideas: [Dipole Console issues](https://github.com/marianomd/dipole-console/issues).
 

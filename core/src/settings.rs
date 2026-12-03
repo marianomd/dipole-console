@@ -1513,6 +1513,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn dipole_101_settings_keep_every_existing_byte_when_airband_is_appended() {
+        let legacy = unhex(include_str!("../tests/fixtures/codeplug/dipole-1.0.1-settings-with-pin.hex")).unwrap();
+        assert_eq!(legacy.len(), 426);
+        let settings = settings_of(&legacy);
+        assert!(!settings.scope_wf, "a saved Off survives the new On default");
+        assert!(!settings.air_freq, "an older record keeps ICAO channel names");
+        assert!(settings.sq_soft);
+        let mut upgraded = Bytes(Vec::new());
+        settings.save(&mut upgraded);
+        assert_eq!(upgraded.0.len(), 427);
+        assert_eq!(&upgraded.0[..426], legacy.as_slice());
+        assert_eq!(upgraded.0[426], 0);
+    }
+
     fn changed_radio() -> Settings {
         let mut s = Settings::DEFAULT;
         s.set_callsign(b"n0call");
@@ -1572,7 +1587,9 @@ mod tests {
         // DISP-18.3: greyed on the radio's menu outside Colour, but a list here in any theme (Daylight now)
         let colour = item(&v, "0 7 3 4");
         assert_eq!(colour.kind, Kind::Pick);
-        assert_eq!(colour.choices, ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium"]);
+        assert_eq!(colour.choices, ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium", "Ultraviolet"]);
+        let airband = item(&v, "0 7 3 5");
+        assert_eq!(airband.choices, ["ICAO name", "Frequency"]);
         assert!(theme.changed);
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
