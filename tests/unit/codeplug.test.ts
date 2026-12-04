@@ -154,9 +154,9 @@ test("names: callsign or radio, then yyyymmdd-hhmm", () => {
 test("refused: not a zip, not a codeplug, a newer version, a listed part missing", async () => {
   const m: Manifest = JSON.parse(fx("manifest.json"));
   const zip = async (entries: { name: string; data: string }[]) => bytes(await createZip(entries));
-  await assert.rejects(readCodeplug(new TextEncoder().encode(fx("channels.json"))), /not a Ferrite codeplug/);
-  await assert.rejects(readCodeplug(await zip([{ name: "readme.txt", data: "hi" }])), /not a Ferrite codeplug: a zip without manifest\.json/);
-  await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: '{"format":"neonplug"}' }])), /not a Ferrite codeplug: its manifest says format "neonplug"/);
+  await assert.rejects(readCodeplug(new TextEncoder().encode(fx("channels.json"))), /not a supported codeplug/);
+  await assert.rejects(readCodeplug(await zip([{ name: "readme.txt", data: "hi" }])), /not a supported codeplug: a zip without manifest\.json/);
+  await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: '{"format":"neonplug"}' }])), /not a supported codeplug: its manifest says format "neonplug"/);
   await assert.rejects(readCodeplug(await zip([{ name: "manifest.json", data: "{" }])), /isn't JSON/);
   await assert.rejects(
     readCodeplug(await zip([{ name: "manifest.json", data: JSON.stringify({ ...m, version: 3 }) }])),
@@ -167,7 +167,7 @@ test("refused: not a zip, not a codeplug, a newer version, a listed part missing
   const good = await bytes(await buildCodeplug({ channels: fx("channels.json") }, manifest({ channels: "x" }, {}, "0.1.0")));
   const bad = good.slice();
   bad[30 + "manifest.json".length + 8] ^= 0xff; // inside the first entry's data
-  await assert.rejects(readCodeplug(bad), /not a Ferrite codeplug: Corrupt ZIP/);
+  await assert.rejects(readCodeplug(bad), /not a supported codeplug: Corrupt ZIP/);
 });
 
 test("a part this Console doesn't know (added later in the same version) is left alone", async () => {

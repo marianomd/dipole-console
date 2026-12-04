@@ -353,7 +353,7 @@ class Firmware {
         if (r === null) throw new Error("No radio is waiting in the bootloader. Connect it as usual, or use tools/flash.py.");
         if (r !== E_INSIDE)
           throw new Error(
-            "The radio was just turned on, not waiting after a failed update, so Console can't tell it runs Ferrite. Turn it off and on, connect as usual, or use tools/flash.py.",
+            "The radio was just turned on, not waiting after a failed update, so Console cannot identify its firmware. Turn it off and on, connect as usual, or use tools/flash.py.",
           );
       }
       this.stage = "sending";

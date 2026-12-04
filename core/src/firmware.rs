@@ -241,7 +241,7 @@ pub fn check_file(btf: &[u8]) -> Checked {
     let ferrite = find(&img, FERRITE_MARK);
     if !img.is_empty() && !ferrite {
         problems.push(
-            "not a Ferrite image (no \"Ferrite terminal\" in it): Console only updates Ferrite; stock goes back with tools/flash.py"
+            "not a supported firmware image: choose a complete Dipole update (.ffw); stock uses the restore procedure"
                 .into(),
         );
     }
@@ -514,7 +514,7 @@ mod tests {
         stock[0x900] = b'X';
         let c = check_file(&pack(&stock));
         assert!(!c.ferrite);
-        assert!(c.problems[0].contains("not a Ferrite image"));
+        assert!(c.problems[0].contains("not a supported firmware image"));
 
         assert!(check_file(b"hello").problems[0].contains("too short"));
         assert!(!check_file(&[0xFFu8; 4096]).problems.is_empty());

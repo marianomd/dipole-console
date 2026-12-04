@@ -52,7 +52,7 @@
       <dt>Your radio</dt>
       <dd data-k="now">{connected ? mine || "?" : "not connected"}</dd>
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
-      <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}</dd>
+      <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from GitHub)" : ""}</dd>
     </dl>
     {#if firmware.needsConsole}
       <p class="sub" data-k="needs-console">Dipole {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>

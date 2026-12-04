@@ -113,7 +113,7 @@ pub fn check_backup(b: &[u8]) -> BackupCheck {
     let pending = pending_update(b);
     if pending {
         problems.push(
-            "a stock phone or Bluetooth update is waiting in the radio (0xA55A at 0x300000): the bootloader would flash it over Ferrite at the next power-on. Let stock finish or clear that update first, then take a new backup".into(),
+            "a stock phone or Bluetooth update is waiting in the radio (0xA55A at 0x300000): the bootloader would flash it over Dipole at the next power-on. Let stock finish or clear that update first, then take a new backup".into(),
         );
     }
     let mut regions = Vec::new();
@@ -659,7 +659,7 @@ pub fn reader_has_fdumpz(btf: &[u8]) -> bool {
 pub fn check_stock(btf: &[u8]) -> ImageCheck {
     image_check(btf, BOOT_MAX, |img| {
         if find(img, FERRITE_MARK) {
-            Some("this is a Ferrite image, not stock firmware".into())
+            Some("this is a custom firmware image, not stock firmware".into())
         } else if find(img, READER_MARK) {
             Some("this is the reader image, not stock firmware".into())
         } else if find(img, RESTORER_MARK) {
@@ -872,7 +872,7 @@ fn op(kind: &'static str, code: u8, addr: u32, len: u32, data: &[u8], expect: Op
 pub fn check_id(radio_uid: Option<&str>, id: &BackupId) -> (Vec<String>, Option<String>) {
     let Some(here) = radio_uid.and_then(uid_key) else {
         return (
-            vec!["This Ferrite doesn't say which radio it is. Update it (Firmware Update), then start Back to stock again.".into()],
+            vec!["This firmware doesn't identify the radio. Update it (Firmware Update), then start Back to stock again.".into()],
             None,
         );
     };
@@ -1416,7 +1416,7 @@ mod tests {
         assert!(typed.problems.is_empty(), "{:?}", typed.problems);
 
         let old = RestoreStart { uid: None, ..s };
-        assert!(restore_plan(&b, &old, &mine()).problems.iter().any(|p| p.contains("doesn't say which radio")));
+        assert!(restore_plan(&b, &old, &mine()).problems.iter().any(|p| p.contains("doesn't identify the radio")));
     }
 
     /// Decision 263: the file name carries the ID; a renamed file doesn't.

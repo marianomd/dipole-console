@@ -182,7 +182,7 @@ fn hex(b: &[u8]) -> String {
 pub fn read(b: &[u8], dev_unsigned: bool) -> Result<Ffw, Vec<String>> {
     let checked = read_with(crate::signature::DIPOLE_PUBLIC_KEY, b, dev_unsigned)?;
     if checked.manifest.product.as_deref() != Some("dipole") {
-        return Err(vec!["This update is not identified as Dipole. Use the matching upstream Console for an intentional return to Ferrite.".into()]);
+        return Err(vec!["This update is not identified as Dipole. Use the Console matching that firmware for an intentional change of firmware.".into()]);
     }
     Ok(checked)
 }

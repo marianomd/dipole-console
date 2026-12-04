@@ -292,13 +292,13 @@ async function fbin(spi: Uint8Array, crc32: string, sha: string, uid: string, ch
 /** A `.fbin` opened: its parts, each checked against the manifest; or the reason it isn't one. */
 export async function openFbin(b: Uint8Array): Promise<{ spi: Uint8Array; manifest: FbinManifest; marker: Uint8Array | null; icons: Uint8Array | null }> {
   const z = await readZip(b).catch(() => {
-    throw new Error("not a Ferrite backup (.fbin): the zip doesn't read");
+    throw new Error("not a supported radio backup (.fbin): the zip doesn't read");
   });
   const mf = z.get("manifest.json");
   const spi = z.get("spi.bin");
-  if (!mf || !spi) throw new Error("not a Ferrite backup (.fbin): no manifest.json or spi.bin");
+  if (!mf || !spi) throw new Error("not a supported radio backup (.fbin): no manifest.json or spi.bin");
   const manifest = JSON.parse(new TextDecoder().decode(mf)) as FbinManifest;
-  if (manifest.format !== "ferrite-backup") throw new Error("not a Ferrite backup (.fbin)");
+  if (manifest.format !== "ferrite-backup") throw new Error("not a supported radio backup (.fbin)");
   if (sha256Hex(spi) !== manifest.spi.sha256) throw new Error("its spi.bin doesn't match its manifest (a damaged file)");
   const icons = z.get("icons.bin") ?? null;
   if (icons && (!manifest.icons || sha256Hex(icons) !== manifest.icons.sha256)) throw new Error("its icons.bin doesn't match its manifest (a damaged file)");
@@ -640,7 +640,7 @@ class Install {
     }
     const patch = ssbExtract(p.bytes);
     if (!patch) {
-      this.ssbError = "No SSB patch in this file. Ferrite installs without it: USB, LSB and CW stay hidden.";
+      this.ssbError = "No SSB patch in this file. Dipole installs without it: USB, LSB and CW stay hidden.";
       return;
     }
     this.patch = patch;
@@ -833,7 +833,7 @@ class Install {
       this.message = "Reading stock's menu icons (about 35 s)…";
       this.icons = await this.readIcons(w);
       this.iconsStock = !!this.icons && iconsPlausible(this.icons);
-      debugLog(`backup: menu icons ${this.icons ? `read, ${this.iconsStock ? "stock's tiles" : "not stock's (Ferrite's code or blank)"}` : "not read"}`);
+      debugLog(`backup: menu icons ${this.icons ? `read, ${this.iconsStock ? "stock's tiles" : "not stock's (custom firmware code or blank)"}` : "not read"}`);
       let data = await this.readChip(chip.size);
       this.message = "Checking: the radio's own CRC of the whole chip (about a minute)…";
       w.clear();
@@ -1144,8 +1144,8 @@ class Install {
   get installBlock(): string {
     if (!this.unlocked) return "Take the backup and save it first.";
     if (this.check?.pending_update)
-      return "A stock phone or Bluetooth update is waiting in this radio (0xA55A at 0x300000): the bootloader would flash it over Ferrite. Let stock finish or clear that update, then take a new backup.";
-    if (!this.ferrite || !this.ferriteCheck) return "No Ferrite image: pick one under Advanced.";
+      return "A stock phone or Bluetooth update is waiting in this radio (0xA55A at 0x300000): the bootloader would flash it over Dipole. Let stock finish or clear that update, then take a new backup.";
+    if (!this.ferrite || !this.ferriteCheck) return "No Dipole image: pick one under Advanced.";
     if (this.ferriteCheck.problems.length) return this.ferriteCheck.problems.join(" ");
     if (!this.connected) return "Connect the radio.";
     return "";
@@ -1158,8 +1158,8 @@ class Install {
     this.errorAt = "";
     try {
       const update = FirmwareUpdate.ferrite(this.ferrite!.bytes, this.patch ?? undefined);
-      await this.flash(update, "Ferrite");
-      this.message = "Sent. Ferrite starts, sets up its storage and opens its first-run setup…";
+      await this.flash(update, "Dipole");
+      this.message = "Sent. Dipole starts, sets up its storage and opens its first-run setup…";
       this.installed = (await this.hello(FIRST_BOOT_MS)) ?? "";
       if (this.ffw && !this.ffw.is_empty()) await this.parts(this.ffw);
       this.installStep = "done";
@@ -1180,14 +1180,14 @@ class Install {
    *  then the radio restarts with them. Without them Ferrite runs with its fallbacks. */
   private async parts(f: FfwFile) {
     const t = this.t!;
-    this.message = "Writing Ferrite's SPI parts (text, logo, terminal pages)…";
+    this.message = "Writing Dipole's SPI parts (text, logo, terminal pages)…";
     const link = new Link(t);
     try {
       await link.open();
       await link.hello();
       await writeParts(t, link, f, (m) => (this.message = m), () => this.held());
     } catch (e) {
-      throw new Error(`Ferrite is installed, but its SPI parts didn't go in (${(e as Error).message}). It runs with short messages until they do: install the same file again from Update.`);
+      throw new Error(`Dipole is installed, but its SPI parts didn't go in (${(e as Error).message}). It runs with short messages until they do: install the same file again from Update.`);
     } finally {
       link.close();
       this.wire?.attach();
@@ -1303,11 +1303,11 @@ class Install {
         }
       }
       if (!started) {
-      this.message = "Asking the radio (it must run Ferrite)…";
+      this.message = "Asking the radio (it must run Dipole)…";
       await link.open();
       // Plain frames: the radio's restore loop reads no compressed ones (it stopped after one block, Nov 16, 2026).
       await link.helloPlain().catch(() => {
-        throw new NotFerrite("The radio doesn't answer as Ferrite: check the cable and that it is on. If it runs stock, nicFW, or a Ferrite that won't start, use “Start from the bootloader”.");
+        throw new NotFerrite("The radio does not answer: check the cable and that it is on. For stock firmware or a radio that will not start, use “Start from the bootloader”.");
       });
       // Decision 263, before anything stops: the backup must be this radio's by its MCU ID (INFO's; calibration can
       // be the same on two radios). The START answer's ID is checked again by the plan.
@@ -1320,7 +1320,7 @@ class Install {
       started = await link.ask(STOCK_RESTORE, new Uint8Array([OP_START]), 10_000);
       }
       const { status, rest } = started;
-      if (status === 2) throw new Error("This Ferrite is older than the way back: update it first (Firmware Update), then try again.");
+      if (status === 2) throw new Error("This firmware is older than the restore procedure: update it first (Firmware Update), then try again.");
       if (status !== 0) throw new Error(`The radio refused: ${statusText(status, rest)}.`);
       const start = restoreStart(rest);
       if (!start) throw new Error("The radio's answer didn't parse. Turn it off and on, then try again.");

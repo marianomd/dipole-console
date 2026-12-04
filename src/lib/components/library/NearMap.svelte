@@ -352,7 +352,7 @@
         </button>
       {/if}
       {#if mapError}<div class="over">{mapError}</div>{/if}
-      {#if NO_TILES}<div class="notiles">No map background when Console is opened from a file (OpenStreetMap's tile policy). The markers still work; for the full map use <a href="https://console.ferritefw.dev" target="_blank" rel="noreferrer">console.ferritefw.dev</a> or the desktop app.</div>{/if}
+      {#if NO_TILES}<div class="notiles">No map background when Console is opened from a file (OpenStreetMap's tile policy). The markers still work; for the full map use the <a href="https://github.com/marianomd/dipole-console/releases/latest" target="_blank" rel="noreferrer">desktop app</a>.</div>{/if}
       <div class="legend" aria-hidden="true">
         <span><i class="dot you"></i>The place</span>
         {#if nearby.showLic}<span><i class="dot lic"></i>Business &amp; public</span>{/if}

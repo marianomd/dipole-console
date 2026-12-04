@@ -42,12 +42,12 @@
     <button
       class="btn"
       disabled={!!airlines.busy || !cable || !airlines.latest || airlines.same}
-      title={why || "Writes data.ferritefw.dev's latest list to the radio; it restarts with it"}
+      title={why || "Writes the latest published list to the radio; it restarts with it"}
       onclick={() => airlines.update()}>Update airline table</button
     >
   </div>
   <p class="note">
-    {#if airlines.busy}{airlines.busy}{:else if airlines.error}<span class="err">{airlines.error}</span>{:else}Names the airline on ACARS messages (Tools › ACARS). Every Ferrite update carries the list too. {why}{/if}
+    {#if airlines.busy}{airlines.busy}{:else if airlines.error}<span class="err">{airlines.error}</span>{:else}Names the airline on ACARS messages (Tools › ACARS). Every Dipole update carries the list too. {why}{/if}
   </p>
 </div>
 

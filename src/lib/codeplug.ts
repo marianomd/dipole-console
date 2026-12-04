@@ -105,20 +105,20 @@ export async function readCodeplug(bytes: Uint8Array): Promise<{ manifest: Manif
   try {
     files = await readZip(bytes);
   } catch (e) {
-    throw new Error(`not a Ferrite codeplug: ${(e as Error).message}`);
+    throw new Error(`not a supported codeplug: ${(e as Error).message}`);
   }
   const dec = new TextDecoder();
   const mf = files.get("manifest.json");
-  if (!mf) throw new Error("not a Ferrite codeplug: a zip without manifest.json");
+  if (!mf) throw new Error("not a supported codeplug: a zip without manifest.json");
   let m: Manifest;
   try {
     m = JSON.parse(dec.decode(mf));
   } catch {
-    throw new Error("not a Ferrite codeplug: its manifest.json isn't JSON");
+    throw new Error("not a supported codeplug: its manifest.json isn't JSON");
   }
   const legacy = (m?.format as string) === "ferrite-codeplug";
-  if (m?.format !== FORMAT && !legacy) throw new Error(`not a Ferrite codeplug: its manifest says format ${JSON.stringify(m?.format)}`);
-  if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`not a Ferrite codeplug: format version ${JSON.stringify(m.version)}`);
+  if (m?.format !== FORMAT && !legacy) throw new Error(`not a supported codeplug: its manifest says format ${JSON.stringify(m?.format)}`);
+  if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`not a supported codeplug: format version ${JSON.stringify(m.version)}`);
   const maxVersion = legacy ? 2 : VERSION;
   if (m.version > maxVersion)
     throw new Error(`a newer codeplug (format version ${m.version}) than this Console reads (version ${maxVersion}): update Dipole Console to open it`);

@@ -166,7 +166,7 @@ class Satellites {
   async readRadio(): Promise<void> {
     const link = radio.connectedLink;
     if (!link) throw new Error("Connect to a radio first.");
-    if (!this.supported) throw new Error("This radio's firmware has no satellites over the link: update Ferrite.");
+    if (!this.supported) throw new Error("This radio's firmware has no satellites over the link: update Dipole.");
     this.heldFor = link;
     this.error = "";
     radio.busy = this.busy = "Reading satellites";

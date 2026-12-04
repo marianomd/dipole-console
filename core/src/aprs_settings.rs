@@ -232,7 +232,7 @@ fn reply_items(rec: &[u8]) -> Vec<Item> {
 fn set_reply(s: &Settings, rec: &[u8], ex: &Extras, field: &str, value: &str) -> Result<(Vec<u8>, Extras), String> {
     use ferrite_app::aprs::{REPLY_DELAY_NAMES, REPLY_TEXT_LEN, REPLY_TO_LEN};
     if rec.len() != RECORD_LEN {
-        return Err("auto reply needs Ferrite 0.8.2 or later on the radio".into());
+        return Err("auto reply needs newer firmware on the radio".into());
     }
     let at = ferrite_app::link::APRS_REPLY_AT;
     let mut r = rec.to_vec();
@@ -445,7 +445,7 @@ pub fn backup(settings_rec: &[u8], rec: &[u8], ex: &Extras, saved: &str, radio: 
 }
 
 pub fn restore(text: &str) -> Result<(Vec<u8>, Backup), String> {
-    let mut b: Backup = serde_json::from_str(text).map_err(|e| format!("not a Ferrite Console APRS backup: {e}"))?;
+    let mut b: Backup = serde_json::from_str(text).map_err(|e| format!("not a Dipole Console APRS backup: {e}"))?;
     if b.format != BACKUP_FORMAT {
         return Err(format!("not an APRS backup (format {:?})", b.format));
     }

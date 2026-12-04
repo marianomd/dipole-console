@@ -1,5 +1,5 @@
 //! CHIRP's generic CSV (the columns CHIRP's "Export to CSV" writes and its CSV radio reads) to and from the table's
-//! channels. Ferrite has no CHIRP code of its own (TERM-26: the web app converts, the radio doesn't), so the
+//! channels. Dipole has no CHIRP code of its own (TERM-26: the web app converts, the radio doesn't), so the
 //! mapping lives here. Tones are CHIRP's own columns, written as CHIRP writes them; a channel's RX and TX tone are
 //! still one field each on the radio (decision 205).
 //!
@@ -7,7 +7,7 @@
 //!   generic CSV radio counts from 0) is moved up by one.
 //! - Duplex `off` (TX disabled) is RX only; `split` puts the TX frequency in Offset.
 //! - Tone, rToneFreq, cToneFreq, DtcsCode, DtcsPolarity, RxDtcsCode and CrossMode map to the RX and TX tone words
-//!   both ways; `TSQL-R` and `DTCS-R` (reverse squelch) have no Ferrite equivalent and import without tones.
+//!   both ways; `TSQL-R` and `DTCS-R` (reverse squelch) have no Dipole equivalent and import without tones.
 //! - Skip `S` is skip, `P` priority. Power is High, Mid or Low (a watt figure: 4 W and up High, 1.5 W up Mid).
 //! - Comment carries the zone's name: exported, and on import a Comment that names a zone puts the channel in it.
 //! - Modes FM, NFM, AM, WFM (BCR-33), USB, LSB, CW; others (DV, DMR ...) are skipped with a note.
@@ -381,7 +381,7 @@ pub fn import(text: &str, zones: &[ZoneView]) -> Result<Import, String> {
         let mode = get(r, "Mode");
         let mode = if mode.is_empty() { "FM".to_string() } else { mode };
         let Some(m) = MODES.iter().find(|m| m.eq_ignore_ascii_case(&mode)) else {
-            note(format!("mode {mode}: Ferrite has FM, NFM, AM, WFM, USB, LSB and CW: skipped"));
+            note(format!("mode {mode}: Dipole has FM, NFM, AM, WFM, USB, LSB and CW: skipped"));
             out.skipped += 1;
             continue;
         };
@@ -442,7 +442,7 @@ pub fn import(text: &str, zones: &[ZoneView]) -> Result<Import, String> {
                 (tx, rx)
             }
             t => {
-                note(format!("tone mode {t}: Ferrite has no reverse squelch; imported without tones"));
+                note(format!("tone mode {t}: Dipole has no reverse squelch; imported without tones"));
                 (None, None)
             }
         };
