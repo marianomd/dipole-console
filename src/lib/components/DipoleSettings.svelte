@@ -15,6 +15,10 @@
  {#if dipole.identity}<p>Dipole {dipole.identity.firmware} · build {dipole.identity.build}</p>{/if}
  {#if dipole.value}
   <label>Watch <select aria-label="Dipole Watch" bind:value={dipole.value.watch} disabled={dipole.busy}>{#each WATCH as name,i}<option value={i}>{name}</option>{/each}</select></label>
+  {#if dipole.value.zoneStay!==undefined}
+   <label>Zone after RX<select aria-label="Zone after RX" bind:value={dipole.value.zoneStay} disabled={dipole.busy}><option value={false}>Return</option><option value={true}>Stay</option></select></label>
+   <p>After a Zone Watch reception, return to the original channel or keep the heard channel selected. Watch continues.</p>
+  {/if}
   {#if dipole.value.tuning}
    <div class="keys">
     <label>HF arrow repeat (ms)<input type="number" min="30" max="1000" step="10" bind:value={dipole.value.tuning.hfRepeatMs} disabled={dipole.busy}/></label>

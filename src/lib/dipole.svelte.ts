@@ -2,7 +2,7 @@ import { radio } from "./radio.svelte";
 import { P } from "./core";
 import { RadioError } from "./link";
 import { saveAs } from "./download";
-import { DIPOLE_RECORD, identity, decode, encode, decodeTuning, encodeTuning, decodeReceive, encodeReceive, decodeHfScope, encodeHfScope, decodeSql, encodeSql, decodeMethod, encodeMethod, backup, restore, type Custom, type Identity } from "./dipole";
+import { DIPOLE_RECORD, identity, decode, encode, decodeTuning, encodeTuning, decodeReceive, encodeReceive, decodeHfScope, encodeHfScope, decodeZoneAfterRx, encodeZoneAfterRx, decodeSql, encodeSql, decodeMethod, encodeMethod, backup, restore, type Custom, type Identity } from "./dipole";
 
 export async function readCustom(): Promise<Custom | null> {
   const link=radio.connectedLink;if(!link)throw new Error("Connect to the radio first");
@@ -17,6 +17,8 @@ export async function readCustom(): Promise<Custom | null> {
     try{const p=await link.readRecord(DIPOLE_RECORD,5);if(p)result.receive=decodeReceive(p);}
     catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
     try{const p=await link.readRecord(DIPOLE_RECORD,6);if(p)result.hfScope=decodeHfScope(p);}
+    catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
+    try{const p=await link.readRecord(DIPOLE_RECORD,7);if(p)result.zoneStay=decodeZoneAfterRx(p);}
     catch(e){if(!(e instanceof RadioError&&[2,3].includes(e.status)))throw e;}
     return result;
   }
@@ -50,6 +52,8 @@ class DipoleSettings {
     if(receive&&!before.receive)throw new Error("This firmware does not support receive preferences");
     const hfScope=this.value.hfScope?encodeHfScope(this.value.hfScope):null;
     if(hfScope&&!before.hfScope)throw new Error("This firmware does not support HF scope settings");
+    const zoneAfterRx=this.value.zoneStay===undefined?null:encodeZoneAfterRx(this.value.zoneStay);
+    if(zoneAfterRx&&before.zoneStay===undefined)throw new Error("This firmware does not support Zone after RX");
     const saved=await saveAs(`dipole-custom-backup-${Date.now()}.json`,new Blob([backup(before)],{type:"application/json"}));
     if(!saved){this.note="Cancelled; radio unchanged";return;}
     if(sql)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,3,0,0,0,sql.length,0,...sql]));
@@ -57,6 +61,7 @@ class DipoleSettings {
     if(tuning)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,2,0,0,0,tuning.length,0,...tuning]));
     if(receive)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,5,0,0,0,receive.length,0,...receive]));
     if(hfScope)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,6,0,0,0,hfScope.length,0,...hfScope]));
+    if(zoneAfterRx)await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,7,0,0,0,zoneAfterRx.length,0,...zoneAfterRx]));
     await link.ok(P.msg.WRITE,new Uint8Array([DIPOLE_RECORD,0,0,0,0,want.length,0,...want]));
     const back=await readCustom();if(!back||!encode(back).every((x,i)=>x===want[i]))throw new Error("Readback differs; keep the backup");
     if(tuning&&(!back.tuning||!encodeTuning(back.tuning).every((x,i)=>x===tuning[i])))throw new Error("Timing readback differs; keep the backup");
@@ -64,6 +69,7 @@ class DipoleSettings {
     if(method&&back.method!==this.value.method)throw new Error("Method readback differs; keep the backup");
     if(receive&&(!back.receive||!encodeReceive(back.receive).every((x,i)=>x===receive[i])))throw new Error("Receive preferences readback differs; keep the backup");
     if(hfScope&&(!back.hfScope||!encodeHfScope(back.hfScope).every((x,i)=>x===hfScope[i])))throw new Error("HF scope readback differs; keep the backup");
+    if(zoneAfterRx&&back.zoneStay!==this.value.zoneStay)throw new Error("Zone after RX readback differs; keep the backup");
     this.base=back;this.value=structuredClone(back);this.note="Written and readback verified";
   }catch(e){this.error=(e as Error).message;}finally{this.busy=false;radio.busy="";}}
 }

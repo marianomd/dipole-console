@@ -17,7 +17,7 @@ export const SQL_FIELDS = [
  ["openMs","Open confirm (ms)",10,250,10], ["closeMs","Close confirm (ms)",10,500,10],
  ["minOpenMs","Minimum open (ms)",0,1000,10], ["learnMs","Learn time (ms)",100,10000,100],
 ] as const;
-export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number; receive?:ReceivePrefs; hfScope?:HfScopePrefs };
+export type Custom = { watch: number; shortcuts: number[]; tuning?: Tuning; sql?:SqlConfig; method?:number; receive?:ReceivePrefs; hfScope?:HfScopePrefs; zoneStay?:boolean };
 export type Identity = { product: "dipole"; firmware: string; build: string; protocol: number; layout: number; state: number };
 const text = new TextDecoder();
 export function identity(b: Uint8Array): Identity {
@@ -46,6 +46,14 @@ export function encodeTuning(t: Tuning): Uint8Array {
 export function decodeTuning(b: Uint8Array): Tuning {
   if(b.length!==7||text.decode(b.subarray(0,4))!=="DPT1")throw new Error("Unsupported tuning settings format");
   const t={hfRepeatMs:b[4]|b[5]<<8,amDwellMs:b[6]};encodeTuning(t);return t;
+}
+export function encodeZoneAfterRx(stay:boolean):Uint8Array {
+ if(typeof stay!=="boolean")throw new Error("Invalid Zone after RX choice");
+ return new Uint8Array([68,80,90,49,Number(stay)]);
+}
+export function decodeZoneAfterRx(b:Uint8Array):boolean {
+ if(b.length!==5||text.decode(b.subarray(0,4))!=="DPZ1"||b[4]>1)throw new Error("Unsupported Zone after RX format");
+ return b[4]!==0;
 }
 export function encodeReceive(p:ReceivePrefs):Uint8Array {
  if(typeof p.powerLine!=="boolean"||typeof p.amFast!=="boolean")throw new Error("Invalid receive preferences");
@@ -112,9 +120,9 @@ export function codeOf(path:string):number {
   const p=s[0]==="0"?[...s.slice(1)].map(Number):[0,Number(s)];
   const c=(p.length<<12)|p.reduce((v,d,i)=>v|(d<<(8-4*i)),0);pathOf(c);return c;
 }
-export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.receive)encodeReceive(s.receive);if(s.hfScope)encodeHfScope(s.hfScope);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.hfScope?7:s.receive?5:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
+export function backup(s: Custom): string {encode(s);if(s.tuning)encodeTuning(s.tuning);if(s.receive)encodeReceive(s.receive);if(s.hfScope)encodeHfScope(s.hfScope);if(s.zoneStay!==undefined)encodeZoneAfterRx(s.zoneStay);if(s.sql)encodeSql(s.sql);if(s.method!==undefined){encodeMethod(s.method);if(s.sql&&s.method!==0&&s.sql.profile!==s.method-1)throw new Error("SQL method and profile disagree");}return JSON.stringify({format:"dipole-custom-settings",version:s.zoneStay!==undefined?8:s.hfScope?7:s.receive?5:s.method!==undefined?4:s.sql?3:s.tuning?2:1,saved:new Date().toISOString(),...s},null,2);}
 export function restore(s:string): Custom {
- const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4,5,6,7].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
+ const f=JSON.parse(s);if(f?.format!=="dipole-custom-settings"||![1,2,3,4,5,6,7,8].includes(f.version)||!Array.isArray(f.shortcuts))throw new Error("Unsupported Dipole settings backup");
  const result:Custom={watch:f.watch,shortcuts:f.shortcuts};encode(result);
  if(f.version===2&&!f.tuning)throw new Error("Missing tuning intervals");
  if(f.version>=2&&f.tuning){encodeTuning(f.tuning);result.tuning={hfRepeatMs:f.tuning.hfRepeatMs,amDwellMs:f.tuning.amDwellMs};}
@@ -123,5 +131,7 @@ export function restore(s:string): Custom {
  if(f.version===5&&!f.receive)throw new Error("Missing receive preferences");
  if(f.version>=5&&f.receive)result.receive=decodeReceive(encodeReceive(f.receive));
  if(f.version===6){if(!f.experiments)throw new Error("Missing legacy optional settings");result.hfScope=legacyScope(f.experiments);}
- if(f.version===7){if(!f.hfScope)throw new Error("Missing HF scope settings");result.hfScope=decodeHfScope(encodeHfScope(f.hfScope));}return result;
+ if(f.version===7&&!f.hfScope)throw new Error("Missing HF scope settings");
+ if(f.version>=7&&f.hfScope)result.hfScope=decodeHfScope(encodeHfScope(f.hfScope));
+ if(f.version===8)result.zoneStay=decodeZoneAfterRx(encodeZoneAfterRx(f.zoneStay));return result;
 }

@@ -22,6 +22,10 @@ Follow the guided backup/install procedure and keep the cable connected until ve
 
 ## Dipole additions
 
+Development after 1.0.3 adds **Zone after RX: Return / Stay** beside Watch in Dipole settings. It appears
+on supporting firmware, travels in custom backups/codeplugs and is verified after writing. Released 1.0.3
+downloads remain unchanged.
+
 Choose the Ultraviolet Colour palette or **0 7 3 5, Airband 8.33** (ICAO name/Frequency) in Radio Settings.
 **0 7 3 4, Colour** keeps its existing path. Use the matching firmware for the current settings format.
 

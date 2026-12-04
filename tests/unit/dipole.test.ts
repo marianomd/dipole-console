@@ -1,7 +1,23 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeHfScope,decodeHfScope,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
+import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeHfScope,decodeHfScope,encodeZoneAfterRx,decodeZoneAfterRx,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
 import {buildCodeplug,readCodeplug,manifest} from "../../src/lib/codeplug.ts";
+
+test("Zone after RX preserves Stay and Return in version8 backups and codeplugs",async()=>{
+ for(const zoneStay of [false,true]){
+  const s={watch:4,shortcuts:Array(10).fill(0),zoneStay,hfScope:{reserved:Array(7).fill(0),bars:60,stepKhz:10,settleMs:20}};
+  assert.equal(decodeZoneAfterRx(encodeZoneAfterRx(zoneStay)),zoneStay);
+  assert.deepEqual(restore(backup(s)),s);
+  assert.equal(JSON.parse(backup(s)).version,8);
+  const parts={dipole:backup(s)},m=manifest(parts,{},"development");
+  const round=await readCodeplug(new Uint8Array(await(await buildCodeplug(parts,m)).arrayBuffer()));
+  assert.deepEqual(restore(round.parts.dipole!),s);
+ }
+ assert.equal(restore(backup({watch:4,shortcuts:Array(10).fill(0)})).zoneStay,undefined);
+ for(const value of [undefined,null,0,1,"Stay"])assert.throws(()=>encodeZoneAfterRx(value as never));
+ for(const bytes of [[68,80,90,49,2],[68,80,90,50,1],[68,80,90,49],[68,80,90,49,1,0]])assert.throws(()=>decodeZoneAfterRx(new Uint8Array(bytes)));
+ assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:8,watch:4,shortcuts:Array(10).fill(0)})));
+});
 
 test("HF scope preserves reserved bytes and travels in version7 backups",async()=>{
  const hfScope={reserved:[0,1,2,0,60,0,4],bars:30,stepKhz:5,settleMs:20};
