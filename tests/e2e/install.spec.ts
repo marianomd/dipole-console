@@ -323,9 +323,9 @@ test("install: a backup of a radio already on Ferrite offers Update, which sends
   const w = wizard(page);
   await w.getByRole("button", { name: "Back up the radio" }).click();
   const note = w.locator('[data-k="ferrite-on-radio"]');
-  await expect(note).toContainText("This radio already runs Ferrite: update it instead.", { timeout: 90_000 });
+  await expect(note).toContainText("This radio already runs custom firmware: update it instead.", { timeout: 90_000 });
   await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await note.getByRole("button", { name: "Update Ferrite" }).click();
+  await note.getByRole("button", { name: "Update Dipole" }).click();
   await expect(w).toHaveCount(0);
   await expect(page).toHaveURL(/#\/firmware$/);
   await expect(page.locator('[data-k="after"]')).toContainText("v", { timeout: 60_000 });

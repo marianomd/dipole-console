@@ -516,6 +516,7 @@ export type BackupCheck = {
   crc32: string;
   cal_crc32: string;
   pending_update: boolean;
+  custom_storage?: boolean;
   regions: Region[];
   problems: string[];
 };

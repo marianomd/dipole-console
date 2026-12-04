@@ -690,7 +690,7 @@ class Install {
   /** The backup is of a radio already running Ferrite (`check_backup`): Install can't go on, Update can. The reader
    *  runs in Ferrite's place by now, so the radio needs Ferrite sent again (ferrite#421). */
   get ferriteOnRadio(): boolean {
-    return this.backupStep === "failed" && !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+    return this.backupStep === "failed" && !!this.check?.custom_storage;
   }
 
   /** The cable for Update, held as it is (the radio stays on the reader, ready for the bootloader); Install lets go
@@ -886,7 +886,7 @@ class Install {
       if (this.marker) markers.put(c.sha256, this.marker);
       if (this.icons && this.iconsStock) await iconStore.put(c.sha256, this.icons);
       this.message = "";
-      this.backupStep = c.problems.some((p) => !p.startsWith("a stock phone")) ? "failed" : "done";
+      this.backupStep = c.custom_storage || c.problems.some((p) => !p.startsWith("a stock phone")) ? "failed" : "done";
       if (this.backupStep === "failed") {
         this.error = c.problems.join(" ");
         this.errorAt = "backup";

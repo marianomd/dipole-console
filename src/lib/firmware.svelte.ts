@@ -302,7 +302,7 @@ class Firmware {
       await this.loadBundled();
       await this.useBundled();
     }
-    if (!this.bytes) return this.fail(new Error(this.error || "Console has no Ferrite release to send. Choose a file (Advanced)."), false);
+    if (!this.bytes) return this.fail(new Error(this.error || "Console has no Dipole release to send. Choose a file (Advanced)."), false);
     this.error = "";
     this.stage = "rebooting";
     this.message = "Restarting the radio into its bootloader…";

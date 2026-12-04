@@ -26,7 +26,8 @@
 //!   factory's same data on both), so its CRC is only a check against a blank or damaged file.
 
 use crate::firmware::{self, check_image, pack, unpack, Update, APP_BASE, APP_MAX, BOOT_MAX, FERRITE_MARK};
-use ferrite_core::layout::{CALIBRATION, UPDATE_AREA, WRITABLE};
+use ferrite_core::layout::{CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
+use ferrite_store::store::{HEADER_MAGIC, MARK_LEN, MARK_MAGIC};
 use ferrite_core::sha256::sha256;
 use serde::Serialize;
 
@@ -79,6 +80,8 @@ pub struct BackupCheck {
     pub cal_crc32: String,
     /// A stock phone or Bluetooth update waits at 0x300000 (INST-5): Ferrite can't be installed over it.
     pub pending_update: bool,
+    /// Valid custom storage: keep this backup, but use Update instead of installing over stock.
+    pub custom_storage: bool,
     /// BACKUP-1.3: a CRC-32 per region.
     pub regions: Vec<Region>,
     pub problems: Vec<String>,
@@ -92,6 +95,27 @@ pub fn cal_crc(b: &[u8]) -> Option<u32> {
 /// A stock phone or Bluetooth update waits in the backup's update area.
 pub fn pending_update(b: &[u8]) -> bool {
     matches!(b.get(UPDATE..UPDATE + 2), Some([0x5A, 0xA5]) | Some([0xA5, 0x5A]))
+}
+
+fn ferrite_header(b: &[u8], at: usize) -> Option<u16> {
+    let h = b.get(at..at + 20)?;
+    let mut body = [0u8; 16];
+    body.copy_from_slice(&h[..16]);
+    body[6..10].fill(0xFF);
+    let le = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
+    (le(0) == HEADER_MAGIC && le(16) == firmware::crc32(&body)).then(|| u16::from_le_bytes([h[4], h[5]]))
+}
+
+/// Upstream BACKUP-1.4 detection, kept separate from backup validity: Dipole backups remain usable.
+pub fn ferrite_storage(b: &[u8]) -> bool {
+    if ferrite_header(b, LAYOUT_HEADER.start as usize).is_some() || ferrite_header(b, V2_HEADER.start as usize).is_some() {
+        return true;
+    }
+    let (s, e) = (MIGRATE_MARK.start as usize, (MIGRATE_MARK.end as usize).min(b.len()));
+    (s..e).step_by(MARK_LEN).filter_map(|a| b.get(a..a + MARK_LEN)).take_while(|m| m.iter().any(|&x| x != 0xFF)).any(|m| {
+        let le = |i: usize| u32::from_le_bytes([m[i], m[i + 1], m[i + 2], m[i + 3]]);
+        le(0) == MARK_MAGIC && le(12) == firmware::crc32(&m[..12])
+    })
 }
 
 /// What makes a backup unusable for anything: its size, a blank calibration sector.
@@ -138,6 +162,7 @@ pub fn check_backup(b: &[u8]) -> BackupCheck {
         crc32: format!("{:08X}", firmware::crc32(b)),
         cal_crc32: cal_crc(b).map(|c| format!("{c:08X}")).unwrap_or_default(),
         pending_update: pending,
+        custom_storage: ferrite_storage(b),
         regions,
         problems,
     }
@@ -993,6 +1018,15 @@ mod tests {
         assert_eq!(c.regions.len(), 5);
         assert_eq!(c.regions[1].start, 0xF000);
         assert_eq!(c.cal_crc32, format!("{:08X}", firmware::crc32(&b[0xF000..0x10000])));
+        assert!(!c.custom_storage);
+        let mut custom = b.clone();
+        custom[..20].copy_from_slice(&ferrite_store::store::header_bytes());
+        let checked = check_backup(&custom);
+        assert!(checked.custom_storage && checked.problems.is_empty(), "custom backups remain valid");
+        custom[6..10].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+        assert!(check_backup(&custom).custom_storage, "a later calibration CRC keeps the header valid");
+        custom[16] ^= 1;
+        assert!(!check_backup(&custom).custom_storage, "bad header CRC is not custom storage");
         let mut p = b.clone();
         p[UPDATE..UPDATE + 2].copy_from_slice(&[0x5A, 0xA5]);
         let c = check_backup(&p);

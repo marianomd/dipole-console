@@ -151,11 +151,11 @@
         {@render progress()}
       {:else if I.backupStep === "failed" && I.ferriteOnRadio && I.connected}
         <div class="note" role="status" data-k="ferrite-on-radio">
-          <p><strong>This radio already runs Ferrite: update it instead.</strong> Install is for a radio on its stock firmware.</p>
-          <p class="sub">Console's reader is on the radio now in Ferrite's place, so Update sends Ferrite again through the bootloader. Your channels and settings stay.</p>
+          <p><strong>This radio already runs custom firmware: update it instead.</strong> Install is for a radio on its stock firmware.</p>
+          <p class="sub">Console's reader is running now. Update reinstalls Dipole through the bootloader. Your channels and settings stay.</p>
           <div class="row">
             <button class="btn" onclick={close}>Cancel</button>
-            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Update Ferrite</button>
+            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Update Dipole</button>
           </div>
         </div>
       {:else if I.backupStep === "failed"}

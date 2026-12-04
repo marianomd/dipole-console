@@ -6,12 +6,12 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-**Dipole Console 1.0.3** includes **Dipole firmware 1.0.3**. From this release onward, firmware and Console share one version.
+**Dipole Console 1.0.4** includes **Dipole firmware 1.0.4**. Firmware and Console share one release version.
 
-**Windows:** download [Dipole Console 1.0.3 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.3/dipole-console-1.0.3-windows-x64.exe)
+**Windows:** download [Dipole Console 1.0.4 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.4/dipole-console-1.0.4-windows-x64.exe)
 from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
 
-The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.3/dipole-console-1.0.3-html.zip)
+The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.0.4/dipole-console-1.0.4-html.zip)
 is available as a browser alternative: extract it and open `dipole-console.html` in desktop Chrome or Edge.
 Both distributions include the matching signed Dipole firmware, backup reader and restorer. The HTML ZIP
 also includes the complete offline user guide. Downloads are mirrored in [Console releases](https://github.com/marianomd/dipole-console/releases).
@@ -28,9 +28,8 @@ Follow the guided backup/install procedure and keep the cable connected until ve
   in UTC; displays use the radio's existing time zone. Catalogue updates keep the firmware, memories and settings; the radio
   restarts after verification. A listed schedule does not confirm that a station can be received.
 
-Development after 1.0.3 adds **Zone after RX: Return / Stay** beside Watch in Dipole settings. It appears
-on supporting firmware, travels in custom backups/codeplugs and is verified after writing. Released 1.0.3
-downloads remain unchanged.
+- **Zone after RX: Return / Stay:** choose whether a completed Zone Watch reception restores the reference channel or keeps the heard memory selected. The choice is saved in custom backups/codeplugs and verified after writing.
+
 
 Choose the Ultraviolet Colour palette or **0 7 3 5, Airband 8.33** (ICAO name/Frequency) in Radio Settings.
 **0 7 3 4, Colour** keeps its existing path. Use the matching firmware for the current settings format.
