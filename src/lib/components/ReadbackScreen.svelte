@@ -78,14 +78,23 @@
 
   /** A text squeezed to the width the radio measured, when Console's font runs wider (never stretched). */
   function fit(el: HTMLElement, w: number) {
-    const go = (w: number) => {
+    let width = w;
+    let alive = true;
+    const go = () => {
       el.style.transform = "";
       const natural = el.scrollWidth;
       el.style.transformOrigin = "left center";
-      el.style.transform = natural > w + 1 ? `scaleX(${w / natural})` : "";
+      el.style.transform = natural > width + 1 ? `scaleX(${width / natural})` : "";
     };
-    go(w);
-    return { update: go };
+    go();
+    // A frequency can introduce its font after the preview mounts. Remeasure after the web font
+    // replaces the fallback, so the temporary fallback width does not squeeze the real digits.
+    void document.fonts.ready.then(() => { if (alive) go(); });
+    document.fonts.addEventListener("loadingdone", go);
+    return {
+      update(w: number) { width = w; go(); },
+      destroy() { alive = false; document.fonts.removeEventListener("loadingdone", go); },
+    };
   }
 
   function lineText(l: UiLine) {
