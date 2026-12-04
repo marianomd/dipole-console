@@ -23,8 +23,9 @@ Follow the guided backup/install procedure and keep the cable connected until ve
 ## Dipole additions
 
 - **Offline HF station catalogue:** import a seasonal EiBi `sked-*.csv` in Radio Settings, then update the
-  catalogue over the programming cable. The radio's HF station list shows frequencies and UTC schedules
-  without an internet connection. Catalogue updates keep the firmware, memories and settings; the radio
+  catalogue over the programming cable. The radio's HF station list shows local times and countdowns,
+  and the HF receiver shows the name of a scheduled station at the tuned frequency. Source schedules stay
+  in UTC; displays use the radio's existing time zone. Catalogue updates keep the firmware, memories and settings; the radio
   restarts after verification. A listed schedule does not confirm that a station can be received.
 
 Development after 1.0.3 adds **Zone after RX: Return / Stay** beside Watch in Dipole settings. It appears
