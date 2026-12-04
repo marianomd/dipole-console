@@ -4,6 +4,7 @@
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import {ScopeWaterfall} from "../scope-waterfall";
+  import {hfSignalHistory} from "../hf-signal-history";
 
   let { ui }: { ui: Ui } = $props();
   const history = new ScopeWaterfall();
@@ -53,10 +54,11 @@
   });
   const entryBig = $derived(entryParts[0]);
   const entrySmall = $derived(entryParts[1]);
-  const otherLines = $derived(ui.other.filter((l) => l.kind !== "state" && l.kind !== "audio" && l.kind !== "entry" && l.kind !== "scopewf"));
+  const otherLines = $derived(ui.other.filter((l) => l.kind !== "state" && l.kind !== "audio" && l.kind !== "entry" && l.kind !== "scopewf" && l.kind !== "hfrf"));
 
   // LINK-19.5: a screen sent as drawn (its texts and fills, absolute coordinates) is placed as the radio drew it.
   const items = $derived(ui.items ?? []);
+  const hfHistory = $derived(hfSignalHistory(ui));
   /** The radio's fonts by id (uistate.rs `font_id`): size in px, weight, family. */
   const FONTS: [number, number, string][] = [
     [12, 500, "mono"], [12, 700, "mono"], [15, 700, "mono"], [22, 700, "mono"], [26, 700, "mono"],
@@ -174,6 +176,13 @@
         {#each items as it, i (i)}
           {#if it.k === "t"}<span class="it tx" style={itemStyle(it)} use:fit={it.w}>{it.s}</span>{:else}<span class="it" style={itemStyle(it)}></span>{/if}
         {/each}
+        {#if hfHistory}
+          <div class="hf-rf-history" data-hf-rf-history role="img" aria-label="RF signal history of the tuned station, newest at right"
+            style:left={`${hfHistory.x}px`} style:top={`${hfHistory.y-BAR}px`} style:width={`${hfHistory.w}px`} style:height={`${hfHistory.h}px`} style:background={css565(hfHistory.bg)}>
+            {#each hfHistory.columns as height, i}<span class="hf-rf-bar" aria-hidden="true" style:left={`${i}px`} style:height={`${height}px`} style:background={css565(hfHistory.fg)}></span>{/each}
+            <span class="hf-rf-axis" aria-hidden="true" style:background={css565(hfHistory.axis)}></span>
+          </div>
+        {/if}
         {#if waterfall.length}
           <div class="waterfall" aria-label="Scope waterfall, newest at top">
             {#each waterfall as row}<div>{#each row as c}<span style:background={css565(c)}></span>{/each}</div>{/each}
@@ -423,6 +432,9 @@
     position: absolute;
     inset: 0;
   }
+  .hf-rf-history { position:absolute;overflow:hidden;pointer-events:none; }
+  .hf-rf-bar { position:absolute;bottom:1px;width:1px; }
+  .hf-rf-axis { position:absolute;left:0;right:0;bottom:0;height:1px; }
   .waterfall { position:absolute;top:124px;left:0;width:240px;height:78px;overflow:hidden;background:#000; }
   .waterfall > div { display:flex;height:3px; }
   .waterfall span { flex:1; }

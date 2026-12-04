@@ -28,6 +28,9 @@ Follow the guided backup/install procedure and keep the cable connected until ve
   in UTC; displays use the radio's existing time zone. Catalogue updates keep the firmware, memories and settings; the radio
   restarts after verification. A listed schedule does not confirm that a station can be received.
 
+- **HF signal history in Live View:** show the same RF history as the radio beside the tuned frequency,
+  including over Bluetooth, with the radio's display palette. Requires supporting firmware.
+
 - **Zone after RX: Return / Stay:** choose whether a completed Zone Watch reception restores the reference channel or keeps the heard memory selected. The choice is saved in custom backups/codeplugs and verified after writing.
 
 
