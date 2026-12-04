@@ -5,7 +5,9 @@ import { packHfStations, hfSeason } from "../../src/lib/hfStations.ts";
 const csv = "kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n" +
   "6000;2300-0100;Mo-Fr;TST;Sample Radio;E;Eu;;1;;;\n" +
   "6000;2300-0100;Mo-Fr;TST;Sample Radio;E;Eu;;1;;;\n" +
-  "7000;1000-1200;;TST;Other Radio;S;Eu;;1;0111;2802;\n" +
+  "7000;1000-1200;;TST;Other Radio;S;Eu;;6;0111;2802;\n" +
+  "8000;0000-2400;;TST;Inactive;E;Eu;;8;;;\n" +
+  "8000;0000-2400;;TST;Summer only;E;Eu;;5;;;\n" +
   "8000;0000-2400;;TST;Not broadcast;-CW;Eu;;1;;;\n";
 
 test("HF catalogue packs deduplicated rows and preserves UTC crossing midnight", () => {
@@ -31,4 +33,13 @@ test("suggested EiBi season follows both annual UTC changes", () => {
   assert.equal(hfSeason(new Date("2027-01-15T00:00Z")), "B26");
   assert.equal(hfSeason(new Date("2027-03-28T00:00Z")), "A27");
   assert.equal(hfSeason(new Date("2026-10-25T00:00Z")), "B26");
+});
+
+test("season persistence excludes inactive entries and treats permanent dates as information", () => {
+  const b = packHfStations(csv, "B26");
+  assert.equal(new DataView(b.buffer).getUint16(6, true), 2);
+  const a = packHfStations(csv, "A27");
+  assert.equal(new DataView(a.buffer).getUint16(6, true), 3);
+  const dated = packHfStations(csv.replaceAll(";;1;;;", ";;1;0109;3110;"), "B26");
+  assert.deepEqual(dated, b, "permanent-service dates do not limit validity");
 });

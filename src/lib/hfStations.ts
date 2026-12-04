@@ -16,12 +16,14 @@ export function packHfStations(csv: string, season: string): Uint8Array {
     const r = line.split(";");
     const f = Math.round(Number(r[0]) * 100);
     if (r.length < 11 || !Number.isFinite(f) || f < 160000 || f >= 3000000 || !r[5] || r[5].startsWith("-")) continue;
+    const persistence = Number(r[8] || 0) % 90;
+    if (persistence === 8 || persistence === 4 && season[0] !== "B" || persistence === 5 && season[0] !== "A") continue;
     const times = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(r[1]);
     if (!times) continue;
     const a = Number(times[1]) * 60 + Number(times[2]), b = Number(times[3]) * 60 + Number(times[4]);
     if (a >= 1440 || b > 1440 || Number(times[2]) >= 60 || Number(times[4]) >= 60) continue;
     const v = { f, a, b, name: ascii(r[4]), lang: ascii(r[5]), country: ascii(r[3]), rule: ascii(r[2]),
-      dates: [9, 10].map(i => Number(/^\d*/.exec(r[i])?.[0] || 0)).join(",") };
+      dates: persistence === 6 ? [9, 10].map(i => Number(/^\d*/.exec(r[i])?.[0] || 0)).join(",") : "0,0" };
     const key = JSON.stringify(v); if (!seen.has(key)) { seen.add(key); records.push(v); }
   }
   records.sort((a, b) => a.f - b.f || a.a - b.a || a.b - b.b ||
