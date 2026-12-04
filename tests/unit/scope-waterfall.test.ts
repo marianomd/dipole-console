@@ -17,8 +17,18 @@ test("BK and HF scroll downward, deduplicate readbacks, wrap counters and retain
   assert.equal(h.update(frame(0,n,hf))[2],first);
   for(let seq=1;seq<35;seq++)h.update(frame(seq,n,hf));
   assert.equal(h.update(frame(35,n,hf)).length,26);
-  assert.equal(h.update(frame(36,n,hf,14722500)).length,1);
+  assert.equal(h.update(frame(36,n,hf,14722500)).length,26,"retuning retains chronological history");
  }
+});
+test("retuning preserves old rows, new signals move sideways, and gaps wait for a radio snapshot",()=>{
+ const h=new ScopeWaterfall(),a=frame(1),first=h.update(a)[0];
+ assert.equal(h.update({...a,other:[]}).length,1);
+ assert.equal(h.update(frame(1,60,0,14722500)).length,1,"same counter does not append projected data");
+ const next=frame(2,60,0,14722500);const raw=String(next.other[0].kv.data);
+ next.other[0].kv.data="c"+raw.slice(1+4)+"1111";
+ const rows=h.update(next);assert.equal(rows[1],first);assert.equal(rows[1][3],0xffff);assert.equal(rows[0][2],0xffff);
+ assert.equal(h.update({...next,other:[{kind:"scopewf",args:[],kv:{off:1}}]}).length,0);
+ assert.equal(h.update(frame(3)).length,1);
 });
 test("incomplete or mixed paged BLE samples never become a row; leaving clears history",()=>{
  const h=new ScopeWaterfall();h.update(frame(1));

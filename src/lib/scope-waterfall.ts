@@ -7,12 +7,13 @@ export class ScopeWaterfall {
  private rows:number[][]=[];
  update(ui:Ui):number[][] {
   const chunks=ui.other.filter(l=>l.kind==="scopewf");
-  if(ui.screen?.id!=="Scope"||!chunks.length){this.axis="";this.seq=-1;return this.rows=[];}
+  if(ui.screen?.id!=="Scope"||chunks.some(c=>c.kv.off===1)){this.axis="";this.seq=-1;return this.rows=[];}
+  if(!chunks.length)return this.rows; // a centre change or a paged read can precede its radio snapshot
   const a=chunks[0].kv,n=Number(a.n),seq=Number(a.seq);
   if(![30,60,120].includes(n)||!Number.isInteger(seq)||seq<0||seq>255)return this.rows;
-  const axis=[a.centre,a.step,a.n,a.hf,a.theme].join(":"),samples=new Array<number>(n),seen=new Set<number>();
+  const axis=[a.step,a.n,a.hf,a.rx,a.theme].join(":"),samples=new Array<number>(n),seen=new Set<number>();
   for(const {kv:c} of chunks){
-   if([c.centre,c.step,c.n,c.hf,c.theme].join(":")!==axis||c.seq!==a.seq)return this.rows;
+   if([c.step,c.n,c.hf,c.rx,c.theme].join(":")!==axis||c.centre!==a.centre||c.seq!==a.seq)return this.rows;
    const start=Number(c.start),encoded=String(c.data??""),data=encoded.slice(1);
    if(!encoded.startsWith("c"))return this.rows;
    if(!Number.isInteger(start)||start<0||start>=n||!/^([0-9a-f]{4}){1,40}$/i.test(data)||start+data.length/4>n)return this.rows;
