@@ -3,8 +3,12 @@
   // screens (home's cards, lists, help, toasts, the hint bar), not pixel-identical. The pixel mirror (SCREEN) gets
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
+  import {ScopeWaterfall} from "../scope-waterfall";
 
   let { ui }: { ui: Ui } = $props();
+  const history = new ScopeWaterfall();
+  let waterfall = $state<number[][]>([]);
+  $effect(() => { waterfall = history.update(ui); });
 
   const W = 240;
   const H = 320;
@@ -49,7 +53,7 @@
   });
   const entryBig = $derived(entryParts[0]);
   const entrySmall = $derived(entryParts[1]);
-  const otherLines = $derived(ui.other.filter((l) => l.kind !== "state" && l.kind !== "audio" && l.kind !== "entry"));
+  const otherLines = $derived(ui.other.filter((l) => l.kind !== "state" && l.kind !== "audio" && l.kind !== "entry" && l.kind !== "scopewf"));
 
   // LINK-19.5: a screen sent as drawn (its texts and fills, absolute coordinates) is placed as the radio drew it.
   const items = $derived(ui.items ?? []);
@@ -170,6 +174,11 @@
         {#each items as it, i (i)}
           {#if it.k === "t"}<span class="it tx" style={itemStyle(it)} use:fit={it.w}>{it.s}</span>{:else}<span class="it" style={itemStyle(it)}></span>{/if}
         {/each}
+        {#if waterfall.length}
+          <div class="waterfall" aria-label="Scope waterfall, newest at top">
+            {#each waterfall as row}<div>{#each row as c}<span style:background={css565(c)}></span>{/each}</div>{/each}
+          </div>
+        {/if}
       </div>
     {:else if hasCards}
       <div class="cards">
@@ -414,6 +423,9 @@
     position: absolute;
     inset: 0;
   }
+  .waterfall { position:absolute;top:124px;left:0;width:240px;height:78px;overflow:hidden;background:#000; }
+  .waterfall > div { display:flex;height:3px; }
+  .waterfall span { flex:1; }
   .tx {
     width: auto !important;
   }
