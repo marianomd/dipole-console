@@ -200,8 +200,8 @@ impl PresetView {
         }
         let start = parse_mhz(&self.low).ok_or("start: MHz, e.g. 144.0")?;
         let end = parse_mhz(&self.high).ok_or("end: MHz, e.g. 148.0")?;
-        if !(mhz(18)..=mhz(1300)).contains(&start) || end <= start || end > mhz(1300) {
-            return Err("start and end: 18 to 1300 MHz, end above start".into());
+        if !(180_000..=mhz(1300)).contains(&start) || end <= start || end > mhz(1300) {
+            return Err("start and end: 1.8 to 1300 MHz, end above start".into());
         }
         // SCAN-14: the band relay's edges; the radio's editor refuses a range across one.
         if let Some(e) = [18, 64].into_iter().find(|&e| start < mhz(e) && end > mhz(e)) {

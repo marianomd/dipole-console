@@ -8,6 +8,7 @@
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import SettingRows from "../components/SettingRows.svelte";
   import AirlineTableRow from "../components/AirlineTableRow.svelte";
+  import HfStationTable from "../components/HfStationTable.svelte";
   import { settings } from "../settings.svelte";
   import { radio } from "../radio.svelte";
   import { backUp, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
@@ -125,6 +126,7 @@
   {#each view?.notes ?? [] as n, i (i)}<div class="banner warn">{n}</div>{/each}
 
   <DipoleSettings />
+  <HfStationTable />
   {#if view}
     <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)}>
       {#snippet after(g)}

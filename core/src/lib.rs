@@ -36,6 +36,7 @@
 
 pub mod acars_own;
 pub mod airlines;
+pub mod hf_stations;
 pub mod answers;
 pub mod aprs;
 pub mod audio;

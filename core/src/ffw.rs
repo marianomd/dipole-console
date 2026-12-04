@@ -31,7 +31,7 @@ const PART_HEADER: usize = ferrite_core::part::HEADER;
 const FORBIDDEN: [(&str, Range<u32>); 4] =
     [("calibration", CALIBRATION), ("the update area", UPDATE_AREA), ("the layout header", LAYOUT_HEADER), ("the migration mark", MIGRATE_MARK)];
 /// The layout 3 regions parts may go in.
-const PART_REGIONS: [Range<u32>; 6] = [TEXT_PACK, DICTIONARY, AIRLINES, LANGUAGES, SCREENS, FONTS];
+const PART_REGIONS: [Range<u32>; 7] = [TEXT_PACK, DICTIONARY, AIRLINES, 0x0C_8000..0x0E_0000, LANGUAGES, SCREENS, FONTS];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FileEntry {
@@ -94,7 +94,8 @@ pub fn target_problem(name: &str, addr: u32, size: u64, max: u64) -> Option<Stri
     if !addr.is_multiple_of(data::SECTOR) {
         return Some(format!("{name}: 0x{addr:06X} is not on a 4 KB sector"));
     }
-    if PART_REGIONS.iter().any(|r| addr >= r.start && end <= r.end as u64) {
+    if PART_REGIONS.iter().any(|r| addr >= r.start && end <= r.end as u64
+        && (r.start != 0x0C_8000 || addr == r.start && name.strip_prefix("spi/").unwrap_or(name) == "hf-stations.bin")) {
         return None;
     }
     Some(format!("{name}: 0x{addr:06X}-0x{:06X} is outside the layout 3 regions parts may use", end - 1))

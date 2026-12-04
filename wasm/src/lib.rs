@@ -813,6 +813,11 @@ impl FfwFile {
         let (f, steps) = airlines::update(csv).map_err(|e| JsError::new(&e))?;
         Ok(FfwFile { f, steps })
     }
+    /// A separately imported EiBi catalogue, for the installed firmware's SPI part build ID.
+    pub fn hf_stations(body: &[u8], build: &str) -> Result<FfwFile, JsError> {
+        let (f, steps) = ferrite_console_core::hf_stations::update(body, build).map_err(|e| JsError::new(&e))?;
+        Ok(FfwFile { f, steps })
+    }
     /// The first part's first `n` bytes (the airline table's header, to compare with the radio's).
     pub fn head(&self, n: usize) -> Vec<u8> {
         self.f.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
