@@ -1,7 +1,24 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeHfScope,decodeHfScope,encodeZoneAfterRx,decodeZoneAfterRx,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
+import {encode,decode,encodeTuning,decodeTuning,encodeReceive,decodeReceive,encodeHfScope,decodeHfScope,encodeZoneAfterRx,decodeZoneAfterRx,encodeScopeAudio,decodeScopeAudio,encodeSql,decodeSql,encodeMethod,decodeMethod,codeOf,pathOf,backup,restore,identity} from "../../src/lib/dipole.ts";
 import {buildCodeplug,readCodeplug,manifest} from "../../src/lib/codeplug.ts";
+
+test("scope Listen audio choices roundtrip in version9 backups and codeplugs",async()=>{
+ for(const scopeSql of [false,true]){
+  const s={watch:4,shortcuts:Array(10).fill(0),scopeSql,zoneStay:false};
+  assert.equal(decodeScopeAudio(encodeScopeAudio(scopeSql)),scopeSql);
+  assert.deepEqual(restore(backup(s)),s);
+  assert.equal(JSON.parse(backup(s)).version,9);
+  const parts={dipole:backup(s)},m=manifest(parts,{},"development");
+  const round=await readCodeplug(new Uint8Array(await(await buildCodeplug(parts,m)).arrayBuffer()));
+  assert.deepEqual(restore(round.parts.dipole!),s);
+ }
+ assert.equal(restore(backup({watch:4,shortcuts:Array(10).fill(0),zoneStay:true})).scopeSql,undefined);
+ assert.deepEqual(restore(backup({watch:0,shortcuts:Array(10).fill(0),scopeSql:false})),{watch:0,shortcuts:Array(10).fill(0),scopeSql:false});
+ for(const value of [undefined,null,0,1,"Open"])assert.throws(()=>encodeScopeAudio(value as never));
+ for(const bytes of [[68,80,71,49,2],[68,80,71,50,1],[68,80,71,49],[68,80,71,49,1,0]])assert.throws(()=>decodeScopeAudio(new Uint8Array(bytes)));
+ assert.throws(()=>restore(JSON.stringify({format:"dipole-custom-settings",version:9,watch:4,shortcuts:Array(10).fill(0)})));
+});
 
 test("Zone after RX preserves Stay and Return in version8 backups and codeplugs",async()=>{
  for(const zoneStay of [false,true]){

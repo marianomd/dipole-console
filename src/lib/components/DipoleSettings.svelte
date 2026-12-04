@@ -33,6 +33,12 @@
     <p>100 Hz audio high-pass on SI4732 AM. In HF: hold 8 toggles it; SIDE1 + knob adjusts SSB/CW BFO and hold 2 resets BFO.</p>
    </fieldset>
   {/if}
+  {#if dipole.value.scopeSql!==undefined}
+   <fieldset><legend>Band scope</legend>
+    <label>Listen audio<select aria-label="Scope Listen audio" bind:value={dipole.value.scopeSql} disabled={dipole.busy}><option value={false}>Open</option><option value={true}>Squelch</option></select></label>
+    <p>Open: manual Listen plays all audio; automatic Listen follows the red line. Squelch: both use the selected receiver squelch method and level.</p>
+   </fieldset>
+  {/if}
   {#if dipole.value.hfScope}
    <fieldset><legend>HF scope</legend>
     <p>A sequential SI4732 sweep. Sweep is muted; stop to listen. The SSB patch stays loaded.</p>
