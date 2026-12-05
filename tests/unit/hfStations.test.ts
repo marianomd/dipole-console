@@ -43,3 +43,32 @@ test("season persistence excludes inactive entries and treats permanent dates as
   const dated = packHfStations(csv.replaceAll(";;1;;;", ";;1;0109;3110;"), "B26");
   assert.deepEqual(dated, b, "permanent-service dates do not limit validity");
 });
+
+test("transmitter mapping uses the relay site and leaves conflicting locations unknown",()=>{
+  const raw="kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n"+
+    "6000;0000-2400;;TST;Sample;E;Eu;a;1;;;\n6000;0000-2400;;TST;Sample;E;Eu;b;1;;;\n"+
+    "7000;0000-2400;;TST;Other;E;Eu;/RLY-r;1;;;\n";
+  const b=packHfStations(raw,"B26",{"TST/a":[100000000,200000000],"TST/b":[110000000,210000000],"RLY/r":[300000000,400000000]});
+  const v=new DataView(b.buffer),f=b.length-16,at=v.getUint32(f+4,true);
+  assert.equal(v.getUint16(6,true),2);
+  assert.equal(b[55],1);
+  assert.equal(new TextDecoder().decode(b.slice(f,f+4)),"HFGL");
+  assert.equal(v.getUint16(f+8,true),1);
+  assert.equal(v.getInt32(at,true),300000000);
+  assert.equal(v.getInt32(at+4,true),400000000);
+  assert.equal(b[at+8],2,"first programme unlocated; second points at the relay");
+});
+
+test("a larger season keeps all programmes when only some optional coordinates fit",()=>{
+  const sites:Record<string,number[]>={},rows:string[]=[];
+  const hhmm=(n:number)=>String(Math.floor(n/60)).padStart(2,"0")+String(n%60).padStart(2,"0");
+  for(let i=0;i<7600;i++) {
+    sites[`TST/a${i}`]=[100000000+i*10000,200000000];
+    rows.push(`6000;${hhmm(i%1440)}-${hhmm(i%1440+1)};;TST;Sample ${Math.floor(i/1440)};E;Eu;a${i};1;;;`);
+  }
+  const b=packHfStations("kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n"+rows.join("\n"),"B26",sites);
+  const v=new DataView(b.buffer);
+  assert.equal(v.getUint16(6,true),7600);
+  assert.ok(b.length+32<=0x18000);
+  assert.ok(v.getUint16(b.length-8,true)>0&&v.getUint16(b.length-8,true)<7600);
+});

@@ -87,6 +87,7 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="note">Updates only the station database; the radio restarts afterwards. Firmware, memories and settings are kept. Requires the programming cable. Schedules are a guide, not confirmation of reception.</p>
   <p class="note">Data: EiBi, Eike Bierwirth. The radio keeps the catalogue for offline use.</p>
+  <p class="note">Transmitter coordinates are included where the bundled EiBi site reference identifies one location. Unknown or ambiguous sites remain unlocated. Radio distances use its existing Units setting.</p>
 </section>
 
 <style>
