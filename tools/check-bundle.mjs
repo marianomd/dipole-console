@@ -16,9 +16,9 @@ const manifestPath = process.argv[2];
 const m = JSON.parse(readFileSync(manifestPath, "utf8"));
 const dir = dirname(manifestPath);
 
-// Ferrite's release key: the one Console checks with.
-const KEY = /FERRITE_PUBLIC_KEY: &str = "([A-Za-z0-9+/=]+)"/.exec(readFileSync(join(here, "../core/src/signature.rs"), "utf8"))?.[1];
-if (!KEY) fail("bundle: Ferrite's release key not found in core/src/signature.rs");
+// Dipole's release key: the one Console checks with.
+const KEY = /DIPOLE_PUBLIC_KEY: &str = "([A-Za-z0-9+/=]+)"/.exec(readFileSync(join(here, "../core/src/signature.rs"), "utf8"))?.[1];
+if (!KEY) fail("bundle: Dipole's release key not found in core/src/signature.rs");
 const pk = Buffer.from(KEY, "base64"); // "Ed", key id (8), Ed25519 key (32)
 const key = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), pk.subarray(10)]), format: "der", type: "spki" });
 
@@ -27,7 +27,7 @@ function fail(msg) {
   process.exit(1);
 }
 
-/** A minisign signature of `data`, checked against Ferrite's key: its trusted comment, or why it doesn't verify. */
+/** A minisign signature of `data`, checked against Dipole's key: its trusted comment, or why it doesn't verify. */
 function check(data, minisig) {
   const lines = minisig.split(/\r?\n/);
   const sig = Buffer.from(lines[1] ?? "", "base64"); // algorithm (2), key id (8), signature (64)
@@ -59,7 +59,7 @@ for (const k of ["reader", "restorer"]) {
   if (onDisk && onDisk !== e.minisig) bad.push(`${e.file}.minisig: differs from the manifest's`);
   const r = check(data, e.minisig);
   if (r.error) bad.push(`${e.file}: ${r.error}`);
-  else if (version && !r.trusted.includes(`Ferrite ${version} `)) bad.push(`${e.file}: signed as "${r.trusted}", not Ferrite ${version}`);
+  else if (version && !r.trusted.includes(`Dipole ${version.replace(/^v/, "")} `)) bad.push(`${e.file}: signed as "${r.trusted}", not Dipole ${version}`);
 }
 if (bad.length)
   fail(`bundle: the signatures don't hold:\n  ${bad.join("\n  ")}\nCopy each image and its .minisig together from the same CI release.`);

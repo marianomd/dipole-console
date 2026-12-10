@@ -5,7 +5,7 @@ on:
       version:
         description: Shared firmware and Console release version
         required: true
-        default: '1.0.4'
+        default: '1.1.0'
         type: string
 permissions:
   contents: write
