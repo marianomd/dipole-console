@@ -9,7 +9,7 @@
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import { aprsSettings as s } from "../aprsSettings.svelte";
   import { radio } from "../radio.svelte";
-  import { backUp, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
+  import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import type { SettingItem } from "../core";
 
   let fileInput: HTMLInputElement;
@@ -48,7 +48,7 @@
 
 
   let notice = $state("");
-  /** Open…: a .ferrite (every part into its page) or an older backup; one notice says what was loaded. */
+  /** Open…: a .dipole (every part into its page) or an older backup; one notice says what was loaded. */
   async function open(e: Event) {
     const f = await picked(e);
     if (!f) return;
@@ -90,9 +90,10 @@
     </div>
     <div class="grp">
       <span class="label">File</span>
-      <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.ferrite) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
-      <button class="btn" disabled={busy || !s.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.ferrite): these settings with their unwritten edits, the channels, Radio Settings and contacts">Save as…</button>
-      <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("aprs"))} title="Read the radio's APRS settings and save them to a .ferrite">Back up radio</button>
+      <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.dipole) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
+      <button class="btn" disabled={busy || !s.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.dipole): these settings with their unwritten edits, the channels, Radio Settings and contacts">Save as…</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("aprs"))} title="Read the radio's APRS settings and save them to a .dipole">Back up APRS</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title="Read everything the radio holds over the link (channels, settings, APRS settings, lists) into one .dipole">Back up everything</button>
       <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
     </div>
   </div>
@@ -110,6 +111,7 @@
     {/if}
   </div>
   {#if s.error}<div class="pg-banner">{s.error}</div>{/if}
+  {#if s.lengthNote}<div class="pg-banner" data-k="length-note">{s.lengthNote}</div>{/if}
   {#if notice}<div class="pg-banner ok" aria-live="polite">{notice} <button class="x" aria-label="Dismiss" onclick={() => (notice = "")}>✕</button></div>{/if}
   {#each s.view?.notes ?? [] as n, i (i)}<div class="pg-banner warn">{n}</div>{/each}
 

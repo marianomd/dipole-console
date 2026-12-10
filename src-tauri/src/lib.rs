@@ -72,6 +72,51 @@ struct Opened {
     baud: Option<u32>,
 }
 
+/// Whether this desktop can play Console's videos (H.264 MP4 from ferritefw.dev). Linux's WebKitGTK plays media
+/// through the system's GStreamer: without its audio sink, MP4 demuxer or an H.264 decoder the web view can hang
+/// setting a `<video>` up, and no error reaches the page (Linux reports, Nov 23, 2026: the update wizard's video
+/// froze Console mid-update, and the radio went back to normal mode). So the page creates no `<video>` without
+/// them. Other systems play it natively.
+#[tauri::command]
+fn media_ok() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let ok = gstreamer_has_video();
+        debug::line(&format!("media_ok {ok}"));
+        ok
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn gstreamer_has_video() -> bool {
+    use std::path::PathBuf;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for var in ["GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_PATH"] {
+        if let Some(v) = std::env::var_os(var) {
+            dirs.extend(std::env::split_paths(&v));
+        }
+    }
+    for d in [
+        "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
+        "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
+        "/usr/lib64/gstreamer-1.0",
+        "/usr/lib/gstreamer-1.0",
+        "/usr/local/lib/gstreamer-1.0",
+        "/usr/local/lib64/gstreamer-1.0",
+    ] {
+        dirs.push(PathBuf::from(d));
+    }
+    let has = |name: &str| dirs.iter().any(|d| d.join(name).is_file());
+    // autoaudiosink (gst-plugins-good), the MP4 demuxer (good), and any H.264 decoder
+    has("libgstautodetect.so")
+        && has("libgstisomp4.so")
+        && ["libgstlibav.so", "libgstopenh264.so", "libgstva.so", "libgstvaapi.so", "libgstnvcodec.so", "libgstfluh264dec.so"].iter().any(|n| has(n))
+}
+
 #[tauri::command]
 async fn serial_ports() -> Result<Vec<serial::PortRow>, String> {
     let r = tauri::async_runtime::spawn_blocking(serial::list).await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -184,17 +229,87 @@ async fn transport_close(app: State<'_, App>) -> Result<(), String> {
 /// is taken), with no dialog, read back. The path.
 #[tauri::command]
 async fn save_download(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
-    use tauri::Manager;
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("No file bytes.".into());
-    };
     let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("ferrite.bin");
     let name = std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or("ferrite.bin").to_string();
-    let dir = app.path().download_dir().map_err(|e| format!("No Downloads folder: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make {}: {e}", dir.display()))?;
-    let path = free_name(&dir, &name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
-    let back = std::fs::read(&path).map_err(|e| format!("Couldn't read {} back: {e}", path.display()))?;
+    let r = save_download_to(&app, request.body(), &name);
+    debug::result(&format!("save_download {name}"), &r);
+    r
+}
+
+/// The file's bytes: raw (the IPC's custom protocol), or the JSON array the postMessage fallback sends (Linux, when
+/// WebKitGTK refuses the custom protocol: a backup before a write failed "(undefined)" on Linux Mint, Nov 24, 2026).
+fn body_bytes(body: &tauri::ipc::InvokeBody) -> Result<std::borrow::Cow<'_, [u8]>, String> {
+    use std::borrow::Cow;
+    match body {
+        tauri::ipc::InvokeBody::Raw(b) => Ok(Cow::Borrowed(b.as_slice())),
+        tauri::ipc::InvokeBody::Json(v) => json_bytes(v).map(Cow::Owned).ok_or_else(|| "No file bytes (the message held no byte array).".to_string()),
+    }
+}
+
+/// A byte array as JSON: `[1, 2, 3]`, or a typed array's `{"0": 1, "1": 2}`.
+fn json_bytes(v: &serde_json::Value) -> Option<Vec<u8>> {
+    let byte = |x: &serde_json::Value| x.as_u64().filter(|&n| n <= 255).map(|n| n as u8);
+    match v {
+        serde_json::Value::Array(a) => a.iter().map(byte).collect(),
+        serde_json::Value::Object(m) => (0..m.len()).map(|i| m.get(&i.to_string()).and_then(byte)).collect(),
+        _ => None,
+    }
+}
+
+/// The Downloads folder: the system's (XDG on Linux), else `~/Downloads`.
+fn downloads(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    app.path().download_dir().or_else(|e| app.path().home_dir().map(|h| h.join("Downloads")).map_err(|_| format!("No Downloads folder: {e}.{}", root_note(as_root()))))
+}
+
+/// A file that didn't make it, in words the owner can act on: the path, the system's reason, and what to do when it's
+/// a permission or Console runs as root (a Linux user ran it with sudo for the cable, and a write stopped at "the
+/// backup read failed" with no reason, Nov 24, 2026).
+fn file_error(what: &str, path: &std::path::Path, e: &std::io::Error) -> String {
+    file_error_as(what, path, e, as_root())
+}
+
+fn file_error_as(what: &str, path: &std::path::Path, e: &std::io::Error, root: bool) -> String {
+    let (verb, back) = what.split_once(' ').map_or((what, ""), |(v, b)| (v, b));
+    let back = if back.is_empty() { String::new() } else { format!(" {back}") };
+    let mut out = format!("Couldn't {verb} {}{back}: {e}.", path.display());
+    if e.kind() == std::io::ErrorKind::PermissionDenied && !root {
+        out.push_str(" Your user may not write in that folder: check its permissions.");
+    }
+    out.push_str(&root_note(root));
+    out
+}
+
+/// What to say when Console runs as root (Linux, with sudo): its Downloads is root's, and the cable needs no root.
+fn root_note(root: bool) -> String {
+    if root {
+        " Ferrite Console is running as root: run it as your own user instead. For the cable, add yourself to the \
+         dialout group (sudo usermod -aG dialout $USER), then log out and back in."
+            .into()
+    } else {
+        String::new()
+    }
+}
+
+/// Whether Console runs as root (Linux: the effective user ID in /proc/self/status is 0).
+fn as_root() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let uids = status.lines().find_map(|l| l.strip_prefix("Uid:")).unwrap_or("");
+        return uids.split_whitespace().nth(1) == Some("0");
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+fn save_download_to(app: &tauri::AppHandle, body: &tauri::ipc::InvokeBody, name: &str) -> Result<String, String> {
+    let bytes = body_bytes(body)?;
+    let dir = downloads(app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| file_error("make", &dir, &e))?;
+    let path = free_name(&dir, name);
+    std::fs::write(&path, &bytes).map_err(|e| file_error("save", &path, &e))?;
+    let back = std::fs::read(&path).map_err(|e| file_error("read back", &path, &e))?;
     if back != *bytes {
         return Err(format!("{} doesn't read back as written.", path.display()));
     }
@@ -229,17 +344,21 @@ fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn save_file(request: tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("No file bytes.".into());
-    };
+    let r = save_file_to(&request).await;
+    debug::result("save_file", &r);
+    r
+}
+
+async fn save_file_to(request: &tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
+    let bytes = body_bytes(request.body())?;
     let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("backup.bin").to_string();
     let Some(f) = rfd::AsyncFileDialog::new().set_file_name(&name).save_file().await else {
         return Ok(None);
     };
     let path = f.path().to_path_buf();
-    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    std::fs::write(&path, &bytes).map_err(|e| file_error("save", &path, &e))?;
     // Read back: the page only goes on when the file on disk is the backup.
-    let back = std::fs::read(&path).map_err(|e| format!("Couldn't read {} back: {e}", path.display()))?;
+    let back = std::fs::read(&path).map_err(|e| file_error("read back", &path, &e))?;
     if back != *bytes {
         return Err(format!("{} doesn't read back as written.", path.display()));
     }
@@ -312,8 +431,50 @@ pub fn run() {
             debug_log,
             save_file,
             save_download,
-            open_url
+            open_url,
+            media_ok
         ])
         .run(context)
         .expect("error while running Dipole Console");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{file_error_as, json_bytes};
+    use std::io::{Error, ErrorKind};
+    use std::path::Path;
+
+    /// A save that fails names the path and the system's reason; a permission says what to check; as root, says to
+    /// run as one's own user with the dialout group for the cable.
+    #[test]
+    fn file_errors_say_why_and_what_next() {
+        let p = Path::new("/home/a/Downloads/radio-backup.json");
+        let e = Error::new(ErrorKind::PermissionDenied, "Permission denied (os error 13)");
+        let m = file_error_as("save", p, &e, false);
+        assert!(
+            m.starts_with("Couldn't save /home/a/Downloads/radio-backup.json: Permission denied (os error 13)."),
+            "{m}"
+        );
+        assert!(m.contains("check its permissions"), "{m}");
+        assert!(!m.contains("root"), "{m}");
+
+        let m = file_error_as("read back", p, &Error::new(ErrorKind::NotFound, "gone"), false);
+        assert_eq!(m, "Couldn't read /home/a/Downloads/radio-backup.json back: gone.");
+
+        let m = file_error_as("save", Path::new("/root/Downloads/x.json"), &Error::other("disk full"), true);
+        assert!(m.starts_with("Couldn't save /root/Downloads/x.json: disk full."), "{m}");
+        assert!(m.contains("running as root") && m.contains("usermod -aG dialout $USER"), "{m}");
+    }
+
+    /// The postMessage fallback's byte arrays: a plain array or a typed array's object; anything else, or a number past
+    /// a byte, is no file.
+    #[test]
+    fn json_bytes_both_shapes() {
+        assert_eq!(json_bytes(&serde_json::json!([1, 2, 255])), Some(vec![1, 2, 255]));
+        assert_eq!(json_bytes(&serde_json::json!({"0": 7, "1": 8})), Some(vec![7, 8]));
+        assert_eq!(json_bytes(&serde_json::json!([])), Some(vec![]));
+        assert_eq!(json_bytes(&serde_json::json!([256])), None);
+        assert_eq!(json_bytes(&serde_json::json!({"1": 7})), None, "a gap");
+        assert_eq!(json_bytes(&serde_json::json!("abc")), None);
+    }
 }

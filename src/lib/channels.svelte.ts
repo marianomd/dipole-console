@@ -1,12 +1,18 @@
 // Channels & Zones as Svelte state: the set read from the radio (`base`), the table being edited (`table`), and the
-// flows around them: read (READ records over the link, part by part), write (a fresh read saved as a backup file
-// first, then the diff, then the write session on confirm), CHIRP CSV in and out, backup files out and back in.
+// flows around them: read (READ records over the link, part by part), write (a fresh read kept in memory as the
+// backup first, LINK-21.2, then the diff, then the write session on confirm), CHIRP CSV in and out, files back in.
 // Unwritten edits are kept in IndexedDB (restored on the next visit); each table edit can be undone (`undo`).
 // Every record layout, check, diff and conversion is the Rust core's; this file only moves them and the files.
-import { saveAs, saveDownload } from "./download";
+import { saveAs, saveDownload, type SaveResult } from "./download";
+import { backupFailed } from "./backupError";
 import { debugLog } from "./debuglog";
 import {
   P,
+  arrangeApply,
+  arrangeInsert,
+  arrangeMoveBlock,
+  arrangeRenumber,
+  type Arranged,
   backupFile,
   checkPreset,
   chirpExport,
@@ -46,8 +52,10 @@ import {
 } from "./core";
 import { intoChirpZone } from "./chirpzone";
 import { moveMap, orderMap, zoneMap } from "./reorder";
+import { dropZone } from "./zonedrop";
 import { WriteError } from "./link";
-import { radio } from "./radio.svelte";
+import { prewrite, type Kept as Backup } from "./prewrite";
+import { partRadio, radio } from "./radio.svelte";
 
 /** A read's progress; total 0 is an indeterminate bar (how much is to come isn't known yet). */
 export type Progress = { label: string; done: number; total: number };
@@ -65,9 +73,9 @@ type Snap = { set: ChannelSet; home: Home; presets: Preset[] };
 type Pre = { presets: PresetPlan | null };
 export type WriteStep =
   | { step: "backup" }
-  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; backupName: string; drifted: boolean } & Pre)
+  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; kept: Backup; drifted: boolean } & Pre)
   | ({ step: "writing"; plan: Plan; home: HomeOp | null; done: number } & Pre)
-  | ({ step: "done"; plan: Plan; home: HomeOp | null; verified: boolean; error: string; written: number } & Pre);
+  | ({ step: "done"; plan: Plan; home: HomeOp | null; verified: boolean; error: string; written: number; kept: Backup } & Pre);
 
 /** How many changes a write makes: the plan's records, the positions, the range presets and the home channel. */
 export const writeCount = (w: { plan: Plan; home: HomeOp | null } & Pre) =>
@@ -100,8 +108,8 @@ function readBackDiff(back: ChannelSet, want: ChannelSet): string {
   return out.join(" | ") || "(no record differs: the order or a field Console adds)";
 }
 
-/** A file to the user's downloads (the desktop app: its Downloads folder, download.ts); where it went. */
-export function download(name: string, text: string, type: string): Promise<string> {
+/** A file to the user's downloads without asking where (the desktop app: its Downloads folder, download.ts). */
+export function download(name: string, text: string, type: string): Promise<SaveResult> {
   return saveDownload(name, new Blob([text], { type }));
 }
 
@@ -209,17 +217,6 @@ class Channels {
     this.table = prev.set;
     this.home = prev.home;
     this.presets = prev.presets;
-  }
-
-  private radioMeta(): Record<string, string> {
-    const i = radio.info;
-    const m: Record<string, string> = { connection: radio.label };
-    if (i) {
-      m.firmware = i.firmware;
-      m.callsign = i.callsign;
-      if (i.uid_text) m.uid = i.uid_text;
-    }
-    return m;
   }
 
   private fileBase() {
@@ -342,13 +339,14 @@ class Channels {
     return this.#reading;
   }
 
-  /** A fresh read saved as a backup file: the radio as it is now. */
-  async backupRadio(): Promise<ReadResult & { name: string }> {
+  /** LINK-21.2: a fresh read, kept in memory as the write's backup (a .ferrite's channels part, with the range
+   *  presets when the radio gave them); no file. */
+  async backupRadio(): Promise<ReadResult & { kept: Backup }> {
     const { set, home, presets } = await this.readRadio();
-    const name = `${this.fileBase()}-backup.json`;
-    await download(name, backupFile(set, new Date().toISOString(), this.radioMeta()), "application/json");
-    if (presets?.length) await download(`${this.fileBase()}-presets.json`, presetsFile(presets, new Date().toISOString(), this.radioMeta()), "application/json");
-    return { set, home, presets, name };
+    const saved = new Date().toISOString();
+    const r = partRadio();
+    const parts = presets ? { channels: backupFile(set, saved, r), presets: presetsFile(presets, saved, r) } : { channels: backupFile(set, saved, r) };
+    return { set, home, presets, kept: prewrite.keep("channels", parts, radio.label) };
   }
 
   /** The range presets as `.ferrite`'s presets.json, unwritten changes too. */
@@ -397,7 +395,7 @@ class Channels {
     }
   }
 
-  /** Step 1 of a write: a fresh read, saved as a backup file, then the plan against it for review. */
+  /** Step 1 of a write: a fresh read, kept in memory as the backup (LINK-21.2), then the plan against it for review. */
   async startWrite() {
     this.error = "";
     this.write = { step: "backup" };
@@ -411,7 +409,7 @@ class Channels {
           throw new Error(`stopping the scan: ${(e as Error).message}`);
         }
       }
-      const { set: fresh, home: freshHome, presets: freshPresets, name } = await this.backupRadio();
+      const { set: fresh, home: freshHome, presets: freshPresets, kept } = await this.backupRadio();
       const plan = writePlan(fresh, this.table);
       // Range presets: only to a radio that gave them, and only when the table's differ from what it holds now.
       const want = $state.snapshot(this.presets) as Preset[];
@@ -425,13 +423,13 @@ class Channels {
         plan,
         home,
         fresh,
-        backupName: name,
+        kept,
         drifted,
         presets: presets && (presets.ops.length || presets.problems.length || presets.skips.length) ? presets : null,
       };
     } catch (e) {
       this.write = null;
-      this.error = `Nothing written: the backup read failed (${(e as Error).message}).`;
+      this.error = backupFailed(e);
     }
   }
 
@@ -440,7 +438,7 @@ class Channels {
     const w = this.write;
     const link = radio.connectedLink;
     if (!w || w.step !== "review" || !link || w.plan.problems.length) return;
-    const { plan, home, presets } = w;
+    const { plan, home, presets, kept } = w;
     this.write = { step: "writing", plan, home, done: 0, presets };
     debugLog(`write: ${plan.ops.length} ops (${plan.changes.length} changes), ${plan.positions.length} positions, presets ${presets?.ops.length ?? 0}, home ${home ? "yes" : "no"}; via ${radio.kind} ${radio.baud ?? ""}`);
     let error = "";
@@ -516,6 +514,8 @@ class Channels {
       if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
       else debugLog("write: read back matches");
       if (backPresets) this.basePresets = backPresets;
+      // console#40: the table becomes the radio's only when the read back matched it. Otherwise it keeps the edits:
+      // against the fresh read back (the base), Write shows what didn't reach the radio, to try again.
       if (verified) {
         this.table = clone(back);
         this.home = backHome;
@@ -529,7 +529,7 @@ class Channels {
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }
-    this.write = { step: "done", plan, home, verified, error, written, presets };
+    this.write = { step: "done", plan, home, verified, error, written, presets, kept };
   }
 
   closeWrite() {
@@ -629,9 +629,19 @@ class Channels {
   async exportChirp() {
     this.error = "";
     try {
-      // The desktop app asks where (the save dialog); cancelled: nothing said
-      const to = await saveAs(`${this.fileBase()}-chirp.csv`, new Blob([chirpExport(this.table)], { type: "text/csv" }));
-      if (to) this.source = `Exported as CHIRP CSV: ${to}`;
+      // The save dialog (desktop, Chrome) or a download; console#106: "saved" only when it is.
+      const out = chirpExport(this.table);
+      const r = await saveAs(`${this.fileBase()}-chirp.csv`, new Blob([out.text], { type: "text/csv" }));
+      if (r.status === "cancelled") {
+        this.source = "CHIRP export not saved: cancelled";
+        return;
+      }
+      // Issue #85: say what didn't go in (channels left out, priority CHIRP can't carry), never only "Exported"
+      const n = `${out.channels} ${out.channels === 1 ? "channel" : "channels"}`;
+      const left = out.left_out.length ? `; ${out.left_out.length} left out` : "";
+      this.source =
+        r.status === "saved" ? `Exported ${n} as CHIRP CSV${left}: ${r.name}` : `Saving ${n} as CHIRP CSV${left}: ${r.name} — check your browser's downloads`;
+      this.notes = out.notes;
     } catch (e) {
       this.error = `CHIRP export: ${(e as Error).message ?? e}`;
     }
@@ -856,18 +866,74 @@ class Channels {
   }
 
   /** Channels renumbered by `map` (old -> new; a renumbering, so no two end on one number), one undo. What names a
-   *  channel by number goes with it: the zones' priority channels and the home channel (CHAN-18). */
+   *  channel by number goes with it: the zones' priority channels and the home channel (CHAN-18; the core's
+   *  `arrange::apply`). */
   private renumberAll(map: Map<number, number>) {
     if (!map.size) return;
+    this.take(arrangeApply(this.snap(), this.home ?? null, map));
+  }
+
+  /** The table as plain JSON for the core. */
+  private snap(): ChannelSet {
+    return $state.snapshot(this.table) as ChannelSet;
+  }
+
+  /** An arrangement into the table, one undo (nothing when nothing moved and nothing was added). The home channel
+   *  follows only when it is known (undefined stays undefined: not read). */
+  private take(a: Arranged) {
+    if (!a.moved.length && a.added === null) return;
     this.remember();
-    const to = (n: number | null) => (n === null ? null : (map.get(n) ?? n));
-    for (const c of this.table.channels) c.number = to(c.number) as number;
-    for (const z of this.table.zones) {
-      z.pri1 = to(z.pri1);
-      z.pri2 = to(z.pri2);
+    this.table = a.set;
+    if (this.home !== undefined) this.home = a.home;
+  }
+
+  /** The renumber's preview (console#104): every channel top to bottom from 1, gaps closed; nothing changed yet. */
+  renumberPreview(): Arranged {
+    return arrangeRenumber(this.snap(), this.home ?? null, 1);
+  }
+
+  /** Every channel renumbered top to bottom from 1, closing the gaps (one undo): the renumbered channels (old -> new). */
+  renumber(): Map<number, number> {
+    const a = this.renumberPreview();
+    this.take(a);
+    return new Map(a.moved.map((m) => [m.from, m.to]));
+  }
+
+  /** A new channel at number `at` (console#55, #104): the channels from there move one along as far as the first free
+   *  number. It joins zone `zone` (the row's) when that has room, else no zone. One undo; its number and the
+   *  renumbered channels, or the refusal's words. */
+  insertAt(at: number, zone: number | null = null): { added: number | null; moved: Map<number, number>; why: string } {
+    const z = zone !== null && (this.zoneCounts()[zone] ?? P.limits.zoneCap) < P.limits.zoneCap ? zone : null; // CHAN-35
+    try {
+      const a = arrangeInsert(this.snap(), this.home ?? null, at, { ...newChannel(at, "146.52"), zone: z });
+      this.take(a);
+      return { added: a.added, moved: new Map(a.moved.map((m) => [m.from, m.to])), why: "" };
+    } catch (e) {
+      return { added: null, moved: new Map(), why: (e as Error).message };
     }
-    if (this.home != null) this.home = to(this.home);
-    this.table.channels.sort((x, y) => x.number - y.number);
+  }
+
+  /** What `moveBlock` would do, nothing changed: the channels that would change number, or why not. */
+  moveBlockPreview(picked: number[], start: number): { moved: { from: number; to: number }[]; why: string } {
+    if (!(Number.isInteger(start) && start >= 1 && start <= P.limits.channels)) return { moved: [], why: `Channels are 1 to ${P.limits.channels}.` };
+    try {
+      return { moved: arrangeMoveBlock(this.snap(), this.home ?? null, picked, start).moved, why: "" };
+    } catch (e) {
+      return { moved: [], why: (e as Error).message };
+    }
+  }
+
+  /** Channels `picked` moved together to continuous numbers from `start`, in their order (console#104): the ones in
+   *  the way move one along as far as the first free number. One undo; the renumbered channels, or the refusal. */
+  moveBlock(picked: Iterable<number>, start: number): { moved: Map<number, number>; why: string } {
+    if (!(Number.isInteger(start) && start >= 1 && start <= P.limits.channels)) return { moved: new Map(), why: `Channels are 1 to ${P.limits.channels}.` };
+    try {
+      const a = arrangeMoveBlock(this.snap(), this.home ?? null, [...picked], start);
+      this.take(a);
+      return { moved: new Map(a.moved.map((m) => [m.from, m.to])), why: "" };
+    } catch (e) {
+      return { moved: new Map(), why: (e as Error).message };
+    }
   }
 
   /** Zone `from` (its number) to place `to`: the zones it passes move one along, and every channel keeps its zone
@@ -912,15 +978,16 @@ class Channels {
     this.table.zones[number - 1] = z;
   }
 
-  /** CHAN-12: a zone goes, its channels to no zone; the zones after it move up one (and their channels with them). */
-  deleteZone(number: number) {
-    const idx = number - 1;
+  /** CHAN-12: a zone goes, its channels to no zone, or with `withChannels` deleted with it (console#46; the home
+   *  channel and priority channels that named one cleared); the zones after it move up one (and their channels with
+   *  them). One undo either way; how many channels were deleted. */
+  deleteZone(number: number, withChannels = false): number {
     this.remember();
-    this.table.zones = this.table.zones.filter((_, i) => i !== idx).map((z, i) => ({ ...z, number: i + 1 }));
-    for (const c of this.table.channels) {
-      if (c.zone === idx) c.zone = null;
-      else if (c.zone !== null && c.zone > idx) c.zone -= 1;
-    }
+    const d = dropZone($state.snapshot(this.table.zones) as Zone[], $state.snapshot(this.table.channels) as Channel[], this.home, number, withChannels);
+    this.table.zones = d.zones;
+    this.table.channels = d.channels;
+    this.home = d.home;
+    return d.gone;
   }
 
   /** Every unwritten change dropped: back to what was read (an empty table when nothing was). Undoable. */

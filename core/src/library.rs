@@ -7,7 +7,8 @@
 //! - free channel numbers: the first run of free numbers that holds them all, else the gaps from 1; zones by name (an existing one, or a new one at the end);
 //! - every channel checked by ferrite's own link code ([`crate::plan::check_channel`]): a channel ferrite won't
 //!   let transmit is retried as RX only (and said so); one it refuses outright is skipped with its words;
-//! - an entry the table already holds (same RX, TX, mode and zone) is skipped.
+//! - an entry the table already holds (same RX, TX, mode and zone, and the same name, or one of the two unnamed) is
+//!   skipped: two repeaters that share a frequency, shift and tones, with their own names, both go in (console#71).
 //!
 //! Also here: places as typed (`lat,lon`, a grid square, an NMEA GGA sentence or the terminal's answers),
 //! distances, airport channel names and licensees' organization names and groups.
@@ -16,7 +17,7 @@ use crate::channels::{mhz_text, ChanView, ZoneView, ZONE_CAP};
 use crate::plan::{check_channel, Set};
 use crate::radioside::MAX_ZONES;
 use ferrite_app::chan::MAX_CHANNELS;
-use ferrite_app::slot::STEPS;
+use ferrite_app::slot::{NAM, STEPS};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -29,7 +30,7 @@ pub struct Item {
     /// MHz; absent or equal to `rx` for simplex.
     #[serde(default)]
     pub tx: Option<f64>,
-    /// FM, NFM or AM.
+    /// FM, NFM, AM or NAM. AM on the airband becomes NAM ([`airband_mode`]).
     pub mode: String,
     /// Low, Mid or High; absent: Low.
     #[serde(default)]
@@ -115,9 +116,22 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
         .find(|&s| (s..s + want).all(|n| !used.contains(&n)))
         .unwrap_or(1);
     let mut full = false;
-    // What the table (and this add) already holds: (rx, duplex, offset, mode, zone).
-    let key = |c: &ChanView| (c.rx.clone(), c.duplex.clone(), c.offset.clone(), c.mode.clone(), c.zone);
-    let mut have: std::collections::BTreeSet<_> = table.channels.iter().map(key).collect();
+    // What the table (and this add) already holds: (rx, duplex, offset, mode, zone). AM and NAM count as one, so an
+    // airband channel kept from before NAM (AM) isn't added again.
+    let key = |c: &ChanView| {
+        let mode = if c.mode == "NAM" { "AM".to_string() } else { c.mode.clone() };
+        (c.rx.clone(), c.duplex.clone(), c.offset.clone(), mode, c.zone)
+    };
+    // console#71: and with each, the names it goes by (upper case): two repeaters on one frequency, shift and tone
+    // (F5ZIN and F1ZEE) are two channels; the same name again, or a channel with no name, is the same one.
+    let mut have: BTreeMap<_, Vec<String>> = BTreeMap::new();
+    for c in &table.channels {
+        have.entry(key(c)).or_default().push(c.name.trim().to_ascii_uppercase());
+    }
+    let held = |have: &BTreeMap<_, Vec<String>>, v: &ChanView| {
+        let name = v.name.trim().to_ascii_uppercase();
+        have.get(&key(v)).is_some_and(|ns: &Vec<String>| ns.iter().any(|n| n.is_empty() || name.is_empty() || *n == name))
+    };
     for it in items {
         let label = if it.name.is_empty() { format!("{:.4} MHz", it.rx) } else { it.name.clone() };
         // The zone: by name, else a new one.
@@ -143,7 +157,7 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
         let rx = ten_hz(it.rx);
         let mut v = ChanView::new(1, rx);
         v.name = clean_name(&it.name);
-        v.mode = it.mode.clone();
+        v.mode = airband_mode(&it.mode, it.rx).into();
         v.power = it.power.clone().unwrap_or_else(|| "Low".into());
         v.step = step_for(rx).into();
         v.zone = zone;
@@ -167,7 +181,7 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
                 v.offset = mhz_text(tx);
             }
         }
-        if have.contains(&key(&normal(&v))) {
+        if held(&have, &normal(&v)) {
             out.notes.push(format!("{label}: already in the table: skipped"));
             out.skipped += 1;
             continue;
@@ -261,7 +275,7 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
             }
         };
         let v = normal(&v);
-        have.insert(key(&v));
+        have.entry(key(&v)).or_default().push(v.name.trim().to_ascii_uppercase());
         used.insert(v.number);
         if let Some(n) = v.zone.and_then(|z| counts.get_mut(z as usize)) {
             *n += 1;
@@ -289,7 +303,7 @@ pub struct FixedSet {
     pub default_power: String,
     /// "12.5kHz" (NFM) or "25kHz" (FM).
     pub default_bandwidth: String,
-    /// "AM" makes AM channels (airband); anything else ("Analog") FM or NFM by the bandwidth.
+    /// "AM" makes AM channels (NAM on the airband: [`airband_mode`]); anything else ("Analog") FM or NFM by the bandwidth.
     #[serde(default)]
     pub default_mode: Option<String>,
     #[serde(default)]
@@ -706,15 +720,27 @@ pub fn tone_word(t: &str) -> Result<u16, String> {
     Ok(w)
 }
 
+/// The mode a library channel or tune gets: AM on the airband (108-137 MHz) is NAM, the radio's own airband default
+/// (ferrite VFO-4.2, decision 447: the narrow filter 8.33 kHz channels need); any other mode, or AM elsewhere (HF),
+/// stays as given.
+pub fn airband_mode(mode: &str, mhz: f64) -> &str {
+    if mode == "AM" && (108.0..=137.0).contains(&mhz) {
+        "NAM"
+    } else {
+        mode
+    }
+}
+
 /// `SLOT`'s payload (LINK-33, decision 347) that tunes slot `slot` (0-2) to a VFO as the library's Tune does:
 /// frequency, mode, both tones and the shift, every time, so nothing of the slot's last frequency lingers.
 pub fn slot_tune(slot: u8, hz: u64, mode: &str, tx_tone: &str, rx_tone: &str, shift_hz: i64) -> Result<Vec<u8>, String> {
     use ferrite_core::link::slot as f;
-    let m = match mode.to_ascii_uppercase().as_str() {
+    let m = match airband_mode(&mode.to_ascii_uppercase(), hz as f64 / 1e6) {
         "FM" => 0u8,
         "NFM" => 1,
         "AM" => 2,
-        _ => return Err(format!("{mode}: FM, NFM or AM")),
+        "NAM" => NAM,
+        _ => return Err(format!("{mode}: FM, NFM, AM or NAM")),
     };
     let f10 = u32::try_from(hz / 10).map_err(|_| "frequency out of range".to_string())?;
     let mut p = vec![slot, f::FREQ | f::MODE | f::RX_TONE | f::TX_TONE | f::VFO | f::OFFSET];
@@ -803,9 +829,64 @@ mod tests {
         let a = add(&[it, b], &Set::default(), true);
         assert!(a.notes.is_empty(), "{:?}", a.notes);
         assert_eq!(a.channels.len(), 2);
-        assert!(a.channels[0].rx_only && a.channels[0].mode == "AM");
+        // NAM on the airband, the radio's default there (ferrite VFO-4.2, decision 447).
+        assert!(a.channels[0].rx_only && a.channels[0].mode == "NAM");
         assert_eq!(a.channels[0].step, "25 kHz");
         assert_eq!(a.channels[1].step, "8.33 kHz");
+    }
+
+    /// AM becomes NAM on the airband (108-137 MHz) only; a mode given otherwise stays, and an AM channel already in
+    /// the table is not added again as NAM.
+    #[test]
+    fn airband_nam() {
+        assert_eq!(airband_mode("AM", 108.0), "NAM");
+        assert_eq!(airband_mode("AM", 137.0), "NAM");
+        assert_eq!(airband_mode("AM", 27.185), "AM");
+        assert_eq!(airband_mode("AM", 137.1), "AM");
+        assert_eq!((airband_mode("FM", 121.5), airband_mode("NAM", 121.5)), ("FM", "NAM"));
+        let items = [
+            item("Guard", 121.5, None, "AM", ""),
+            item("Explicit", 122.8, None, "NAM", ""),
+            item("FM air", 123.0, None, "FM", ""),
+            item("CB 19", 27.185, None, "AM", ""),
+        ];
+        let a = add(&items, &Set::default(), true);
+        let modes: Vec<&str> = a.channels.iter().map(|c| c.mode.as_str()).collect();
+        assert_eq!(modes, ["NAM", "NAM", "FM", "AM"], "{:?}", a.notes);
+        let c = a.channels[0].channel().unwrap();
+        assert_eq!((c.cfg.mode, c.cfg.narrow), (NAM, true));
+        // A table with Guard as AM from before: the same entry is a duplicate, not a second channel.
+        let mut t = Set::default();
+        let mut old = ChanView::new(1, 12_150_000);
+        old.mode = "AM".into();
+        t.channels.push(old);
+        let a = add(&items[..1], &t, true);
+        assert!(a.channels.is_empty(), "{:?}", a.channels);
+    }
+
+    /// console#71: F5ZIN and F1ZEE share a frequency, shift and tones: both go in, as two channels. The same
+    /// repeater again (in this add, or already in the table, in any case), or an unnamed channel on its frequency, is
+    /// still a duplicate.
+    #[test]
+    fn same_frequency_repeaters() {
+        let rep = |name: &str| {
+            let mut r = item(name, 145.6, Some(145.0), "FM", "F");
+            r.tone = Some("123.0".into());
+            r
+        };
+        let a = add(&[rep("F5ZIN"), rep("F1ZEE"), rep("F5ZIN")], &Set::default(), true);
+        let names: Vec<&str> = a.channels.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["F5ZIN", "F1ZEE"], "{:?}", a.notes);
+        assert_eq!((a.skipped, a.notes.as_slice()), (1, ["F5ZIN: already in the table: skipped".to_string()].as_slice()));
+        // Into a table that holds them: both are re-adds; a third name on the same frequency goes in.
+        let t = Set { zones: a.zones.clone(), channels: a.channels.clone() };
+        let b = add(&[rep("f1zee"), rep("F5ZIN"), rep("F1XYZ")], &t, true);
+        assert_eq!(b.channels.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["F1XYZ"], "{:?}", b.notes);
+        assert_eq!(b.skipped, 2);
+        // A channel with no name on that frequency counts as the repeater.
+        let mut t = Set { zones: a.zones.clone(), channels: vec![a.channels[0].clone()] };
+        t.channels[0].name.clear();
+        assert!(add(&[rep("F1ZEE")], &t, true).channels.is_empty());
     }
 
     /// Ferrite's refusals: a frequency it can't tune is skipped with its words; a mode it hasn't (DV) too.
@@ -818,16 +899,18 @@ mod tests {
         assert!(a.notes[1].contains("mode"), "{:?}", a.notes);
     }
 
-    /// The same entry twice, or one the table holds, goes in once.
+    /// The same entry twice, or one the table holds, goes in once; two with their own names on one frequency both go
+    /// in (console#71).
     #[test]
     fn duplicates() {
         let items = [
             item("Calling", 146.52, None, "FM", ""),
             item("A", 146.94, None, "FM", ""),
             item("B", 146.94, None, "FM", ""),
+            item("a", 146.94, None, "FM", ""),
         ];
         let a = add(&items, &table(), true);
-        assert_eq!(a.channels.len(), 1, "{:?} {:?}", a.notes, a.channels);
+        assert_eq!(a.channels.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["A", "B"], "{:?}", a.notes);
         assert_eq!(a.skipped, 2);
     }
 
@@ -981,7 +1064,31 @@ mod tests {
         let picks: Vec<usize> = (0..air.frequencies.len()).collect();
         let a = add(&fixed_items(air, &picks, "Airband"), &Set::default(), true);
         assert_eq!(a.channels.len(), air.frequencies.len());
-        assert!(a.channels.iter().all(|c| c.rx_only && c.mode == "AM"), "{:?}", a.channels);
+        assert!(a.channels.iter().all(|c| c.rx_only && c.mode == "NAM"), "{:?}", a.channels);
+    }
+
+    /// data.ferritefw.dev's region files (fixed-1: the extra keys are ignored) go in the same way: every channel
+    /// of every set, none refused outright; licence-free sets as the user can transmit on them, at low power.
+    #[test]
+    fn fixed_region_files() {
+        #[derive(Deserialize)]
+        struct File {
+            sets: Vec<FixedSet>,
+        }
+        for text in [include_str!("../../tests/e2e/fixtures/sitedata/fixed/US.json"), include_str!("../../tests/e2e/fixtures/sitedata/fixed/OTHER.json")] {
+            let f: File = serde_json::from_str(text).unwrap();
+            assert!(!f.sets.is_empty());
+            for s in &f.sets {
+                let picks: Vec<usize> = (0..s.frequencies.len()).collect();
+                let a = add(&fixed_items(s, &picks, &s.name), &Set::default(), true);
+                assert!(a.notes.iter().all(|n| !n.ends_with("skipped") || n.contains("already")), "{}: {:?}", s.name, a.notes);
+                assert_eq!(a.zones.len(), 1, "{}", s.name);
+            }
+        }
+        let f: File = serde_json::from_str(include_str!("../../tests/e2e/fixtures/sitedata/fixed/US.json")).unwrap();
+        let murs = f.sets.iter().find(|s| s.name.contains("MURS")).unwrap();
+        let a = add(&fixed_items(murs, &[0], "MURS"), &Set::default(), true);
+        assert_eq!(a.channels[0].power, "Low");
     }
 
     #[test]
@@ -1066,5 +1173,12 @@ mod tests {
         // The answer is the slot as it is after: its VFO at 146.940 MHz.
         assert!(a.windows(4).any(|w| w == 14_694_000u32.to_le_bytes()), "{a:?}");
         assert!(slot_tune(0, 146_520_000, "USB", "", "", 0).is_err());
+        // An airport's tune: NAM, the radio's airband default; AM given on the airband is NAM too, on HF it stays AM.
+        let mode_of = |p: Vec<u8>| p[6];
+        assert_eq!(mode_of(slot_tune(0, 118_700_000, "NAM", "", "", 0).unwrap()), NAM);
+        assert_eq!(mode_of(slot_tune(0, 118_700_000, "am", "", "", 0).unwrap()), NAM);
+        assert_eq!(mode_of(slot_tune(0, 27_185_000, "AM", "", "", 0).unwrap()), 2);
+        let (st, a) = rs.ask(ferrite_core::link::msg::SLOT, &slot_tune(0, 118_700_000, "NAM", "", "", 0).unwrap());
+        assert_eq!(st, 0, "{a:?}");
     }
 }

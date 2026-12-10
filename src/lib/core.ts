@@ -4,7 +4,8 @@ import init, * as wasm from "../core-wasm/core.js";
 
 export type Answer = { ty: number; seq: number; status: number; rest: number[]; event?: boolean };
 
-export type Build = { byte: number; name: string; bench: boolean; dry: boolean };
+/** LINK-35's build byte; `unofficial` (SELF-5.1): any build but an official release (Console says "Unofficial firmware"). */
+export type Build = { byte: number; name: string; bench: boolean; dry: boolean; unofficial: boolean };
 /** LINK-62: the layout this firmware stores and the one the chip's data is in (they differ while it waits for
  *  Console to move the data: the radio shows D25 "Finish the update", UPD-16). */
 export type Layouts = { firmware: number; chip: number };
@@ -78,6 +79,7 @@ export type Timing = {
   ble_pace_ms: number;
   baud_switch_ms: number;
   baud_fallback_ms: number;
+  baud_hello_ms: number;
   cable_baud: number;
   cable_fast_rates: number[];
   hold_for_long_ms: number;
@@ -122,6 +124,9 @@ export type DemoRadio = wasm.DemoRadio;
 
 /** LINK-13.4: one receive-audio block's samples (12 kHz µ-law decoded, 16-bit); empty for a keep-alive. */
 export const audioDecode = (p: Uint8Array): Int16Array => wasm.audio_decode(p);
+/** LINK-19.8: the radio's screen colours under a theme (MENU 0 7 1), RGB565, in PALETTE's order (core ui.rs). */
+export const screenPalette = (theme: number): Uint16Array => wasm.screen_palette(theme);
+export const PALETTE = ["bg", "surface", "line", "text", "sub", "dim", "blue", "blue-fg", "green", "amber", "red", "violet"] as const;
 export const statusText = (s: number, rest: Uint8Array = new Uint8Array()) => wasm.status_text(s, rest);
 export const helloPayload = (name: string) => wasm.hello_payload(name);
 /** HELLO's payload without asking for compression (a radio on another protocol: its caps can't be read). */
@@ -202,7 +207,10 @@ export type Change = { what: "zone" | "channel" | "preset"; number: number; kind
 export type Problem = { what: string; number: number; error: string };
 export type PlanOp = { kind: "write" | "delete"; what: "zone" | "channel" | "preset" | "settings" | "aprs"; number: number; msg: number; payloads: number[][] };
 /** `positions`: the channels whose position changes (LINK-53), sent after the ops to a radio that can store them. */
-export type Plan = { changes: Change[]; begin: number[]; ops: PlanOp[]; problems: Problem[]; positions: number[] };
+/** A channel's number changing (console#55, #104). */
+export type Move = { from: number; to: number };
+/** `moves`: the channels that only change number (a renumber, insert or move), for the write dialog. */
+export type Plan = { changes: Change[]; begin: number[]; ops: PlanOp[]; problems: Problem[]; positions: number[]; moves: Move[] };
 export type ChirpImport = { channels: Channel[]; notes: string[]; skipped: number };
 
 const js = JSON.stringify;
@@ -234,7 +242,9 @@ export const writePlan = (base: ChannelSet, want: ChannelSet): Plan => JSON.pars
 export const backupFile = (set: ChannelSet, saved: string, radio: Record<string, string>) => wasm.backup_file(js(set), saved, js(radio));
 export const restoreFile = (text: string): { set: ChannelSet; saved: string; radio: Record<string, string> } =>
   JSON.parse(wasm.restore_file(text));
-export const chirpExport = (set: ChannelSet) => wasm.chirp_export(js(set));
+/** A CHIRP CSV file, the channels written, and what didn't go in (issue #85): left out by number, priority lost. */
+export type ChirpExport = { text: string; channels: number; left_out: number[]; lost_priority: number[]; notes: string[] };
+export const chirpExport = (set: ChannelSet): ChirpExport => JSON.parse(wasm.chirp_export(js(set)));
 export const chirpImport = (text: string, zones: Zone[]): ChirpImport => JSON.parse(wasm.chirp_import(text, js(zones)));
 /** Imported channels into a new zone at free numbers: `room` says why it can't (numbers, zones), `name_error` the name. */
 /** `zones`: one new zone, or (more than 256 channels, CHAN-35) one per 256: "Repeaters 1", "Repeaters 2", ... */
@@ -345,6 +355,11 @@ export const satMap = (record: Uint8Array, now: number, place: { lat: number; lo
   JSON.parse(wasm.sat_map(record, now, !!place, place?.lat ?? 0, place?.lon ?? 0));
 export const satsParse = (json: string): SatsFile => JSON.parse(wasm.sats_parse(json));
 export const satHeld = (rec: Uint8Array): SatRow | null => parsed(wasm.sat_held(rec));
+/** SAT-26: a satellite added in Console: a pasted TLE, an optional name for the radio, its transmitters as typed. */
+export type SatCustomTp = { desc: string; mode: "FM" | "APRS"; down: string; up: string; tone: string };
+export type SatCustom = { tle: string; short: string; tps: SatCustomTp[] };
+/** SAT-26: a custom satellite as a row with its record; throws what to fix (the TLE's checksums, the bands). */
+export const satCustom = (c: SatCustom): SatRow => JSON.parse(wasm.sat_custom(js(c)));
 /** SAT-21: the radio's records again from the file (by NORAD number, in the radio's order). */
 export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => {
   const flat = new Uint8Array(held.reduce((n, r) => n + r.length, 0));
@@ -377,7 +392,7 @@ export type LibraryItem = {
   name: string;
   rx: number;
   tx?: number | null;
-  mode: "FM" | "NFM" | "AM";
+  mode: "FM" | "NFM" | "AM" | "NAM";
   power?: string | null;
   rx_only?: boolean;
   zone: string;
@@ -451,6 +466,26 @@ const edited = (s: string): Edited => {
 };
 export type Restored = { record: number[]; extras: Extras; saved: string; radio: Record<string, string> };
 
+// Arranging the channel table (core/src/arrange.rs, console#55 and #104): each gives the table after it, its home
+// channel (followed, CHAN-18), the channels that changed number (by old number) and an insert's new channel; or
+// throws why not (the table is left as it was).
+export type Arranged = { set: ChannelSet; home: number | null; moved: Move[]; added: number | null };
+const arr = (s: string): Arranged => {
+  const r = JSON.parse(s);
+  return { ...r, home: r.home ?? null, added: r.added ?? null };
+};
+/** The table renumbered by `map` (old -> new); the priority channels and the home channel follow. */
+export const arrangeApply = (t: ChannelSet, home: number | null, map: Map<number, number>): Arranged =>
+  arr(wasm.arrange_apply(js(t), home ?? undefined, js([...map])));
+/** Every channel renumbered top to bottom from `start` (1 closes every gap). */
+export const arrangeRenumber = (t: ChannelSet, home: number | null, start = 1): Arranged => arr(wasm.arrange_renumber(js(t), home ?? undefined, start));
+/** `c` inserted at number `at`: the channels from there move one along as far as the first free number. */
+export const arrangeInsert = (t: ChannelSet, home: number | null, at: number, c: Channel): Arranged =>
+  arr(wasm.arrange_insert(js(t), home ?? undefined, at, js(c)));
+/** Channels `picked` moved together to continuous numbers from `start`, in their order. */
+export const arrangeMoveBlock = (t: ChannelSet, home: number | null, picked: number[], start: number): Arranged =>
+  arr(wasm.arrange_move_block(js(t), home ?? undefined, js(picked), start));
+
 /** CHAN-17: the home channel the settings record names (1-1000), or null. */
 export const settingsHome = (record: Uint8Array): number | null => wasm.settings_home(record) ?? null;
 /** GPS-16 (0 6 4): 0 metric, 1 imperial, 2 nautical. */
@@ -463,6 +498,16 @@ export const settingsSet = (record: Uint8Array, extras: Extras, id: string, valu
   edited(wasm.settings_set(record, js(extras), id, value));
 export const settingsPlan = (base: Uint8Array, baseEx: Extras, want: Uint8Array, wantEx: Extras): SettingsPlan =>
   JSON.parse(wasm.settings_plan(base, js(baseEx), want, js(wantEx)));
+/** LINK-21.1: what a write puts on the radio: the edits on the radio's record as it is now, and what changed there. */
+export type Merged = { record: Uint8Array; extras: Extras; radio: SettingChange[]; overridden: SettingChange[] };
+const merged = (s: string): Merged => {
+  const r = JSON.parse(s);
+  return { ...r, record: new Uint8Array(r.record) };
+};
+/** LINK-21.1: the edits (`base` as read -> `edited`) put on `fresh` (the radio's record read just now), field by field;
+ * `whole` (a loaded file) writes `edited` as it is. */
+export const settingsMerge = (base: Uint8Array, baseEx: Extras, edited: Uint8Array, editedEx: Extras, fresh: Uint8Array, freshEx: Extras, whole: boolean): Merged =>
+  merged(wasm.settings_merge(base, js(baseEx), edited, js(editedEx), fresh, js(freshEx), whole));
 export const settingsLen = () => wasm.settings_len();
 export const settingsBackup = (record: Uint8Array, extras: Extras, saved: string, radio: Record<string, string>) =>
   wasm.settings_backup(record, js(extras), saved, js(radio));
@@ -470,6 +515,12 @@ export const settingsBackup = (record: Uint8Array, extras: Extras, saved: string
 export const settingsCodeplugPart = (record: Uint8Array, extras: Extras, saved: string, radio: Record<string, string>) =>
   wasm.settings_codeplug_part(record, js(extras), saved, js(radio));
 /** `record` with the PIN lock's fields from `from` (the radio's own record). */
+/** LINK-26: `record` with the settings only the radio changes (region, Extend TX, PIN, setup, ports) from `from`, the
+ *  radio's own record; `kept` names those that differed. A loaded file takes them from the radio. */
+export const settingsKeepRadioOnly = (record: Uint8Array, ex: Extras, from: Uint8Array): { record: Uint8Array; kept: string[] } => {
+  const r = JSON.parse(wasm.settings_keep_radio_only(record, js(ex), from)) as { record: number[]; kept: string[] };
+  return { record: new Uint8Array(r.record), kept: r.kept };
+};
 export const settingsKeepPin = (record: Uint8Array, from: Uint8Array): Uint8Array => wasm.settings_keep_pin(record, from);
 export const settingsRestore = (text: string): Restored => JSON.parse(wasm.settings_restore(text));
 /** The terminal-backed values from a `dump`'s text. */
@@ -531,12 +582,42 @@ export const sha256Hex = (b: Uint8Array): string => wasm.sha256_hex(b);
 export type SignatureCheck = { signed: string | null; error: string | null };
 export const signatureCheck = (image: Uint8Array, minisig: string): SignatureCheck => JSON.parse(wasm.signature_check(image, minisig));
 export const backupCheck = (b: Uint8Array): BackupCheck => JSON.parse(wasm.backup_check(b));
+/** console#177: what an Install backup's old Ferrite data holds (core/src/recover.rs); `parts` are the codeplug's. */
+export type Recovered = {
+  layout: number | null;
+  channels: number;
+  zones: number;
+  settings: boolean;
+  contacts: number;
+  why: string;
+  notes: string[];
+  parts: { channels?: string; settings?: string; contacts?: string };
+};
+export const recoverBackup = (b: Uint8Array, saved: string, radio: Record<string, string>): Recovered => JSON.parse(wasm.recover_backup(b, saved, js(radio)));
 /** The Rust reader speaks fdumpz (BACKUP-9.6); hwtest's reader doesn't. */
 export const readerHasFdumpz = (btf: Uint8Array): boolean => wasm.reader_has_fdumpz(btf);
 export const imageCheck = (kind: "reader" | "restorer" | "stock", btf: Uint8Array): ImageCheck => JSON.parse(wasm.image_check(kind, btf));
 export const readerLine = <T>(kind: "flash" | "sys" | "flashcrc", line: string): T | null => JSON.parse(wasm.reader_line(kind, line));
 export const ssbExtract = (btf: Uint8Array): Uint8Array | undefined => wasm.ssb_extract(btf);
 export const ssbDescribe = (patch: Uint8Array): SsbFound => JSON.parse(wasm.ssb_describe(patch));
+/** INST-10.1: what the backup's look in stock's image found ("known": taken; never the bytes). */
+export type SsbOnRadio = { found: "known" | "unknown" | "none"; addr: number; records: number; sha256: string };
+/** INST-10.1: the reader's read of stock's image where the patch lives (MCU 0x08024000, 96 KB, read only). */
+export const MDUMP_SSB = "mdump 0x08024000 98304\r";
+/** INST-10.1: that read's bytes, checked line by line, or null. */
+export const parseMdumpSsb = (text: string): Uint8Array | null => wasm.parse_mdump_ssb(text) ?? null;
+export const ssbOnRadio = (window: Uint8Array): SsbOnRadio => JSON.parse(wasm.ssb_on_radio(window));
+/** INST-10.1: the known stock patch from that read, or null. */
+export const ssbFromRadio = (window: Uint8Array): Uint8Array | null => wasm.ssb_from_radio(window) ?? null;
+/** INST-10.2 (ferrite LINK-73): the `SSB_WRITE` payloads that send `patch` (BEGIN, the pieces, FINISH), or null when
+ *  it isn't the known stock patch. */
+export function ssbWritePlan(patch: Uint8Array): Uint8Array[] | null {
+  const flat: Uint8Array | undefined = wasm.ssb_write_plan(patch);
+  if (!flat) return null;
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < flat.length; i += 1 + flat[i]) out.push(flat.slice(i + 1, i + 1 + flat[i]));
+  return out;
+}
 export const restoreStart = (rest: Uint8Array): RestoreStart | null => JSON.parse(wasm.restore_start(rest));
 /** The backup's file name, carrying the radio's ID (decision 263). */
 export const backupName = (uid: string, date: string, marker: Uint8Array | null = null): string => wasm.backup_name(uid, date, marker ?? undefined);
@@ -612,7 +693,7 @@ export type SlotNow = {
   /** 0-based; -1 Local; null on a VFO. */
   zone: number | null;
   hz: number;
-  mode: "FM" | "NFM" | "AM" | "WFM" | "";
+  mode: "FM" | "NFM" | "AM" | "WFM" | "NAM" | "";
   power: "Low" | "Mid" | "High" | "";
   /** dBm while the squelch is open. */
   dbm: number | null;
@@ -626,6 +707,8 @@ export type RadioNow = {
   battery_pct: number;
   battery_mv: number;
   battery_low: boolean;
+  /** LINK-67.2: what holds slot C when it isn't APRS mode or Tracker; "" for APRS (and older firmware). */
+  c_held: "" | "Pager" | "KISS";
   gps: "off" | "searching" | "fix";
   sats: number;
   pos: [number, number] | null;
@@ -689,9 +772,21 @@ export const aprsView = (settings: Uint8Array, record: Uint8Array, extras: Extra
   JSON.parse(wasm.aprs_view(settings, record, js(extras)));
 export const aprsSet = (settings: Uint8Array, record: Uint8Array, extras: Extras, id: string, value: string): Edited =>
   edited(wasm.aprs_set(settings, record, js(extras), id, value));
+export const aprsMerge = (
+  settings: Uint8Array,
+  base: Uint8Array,
+  baseEx: Extras,
+  edited: Uint8Array,
+  editedEx: Extras,
+  fresh: Uint8Array,
+  freshEx: Extras,
+  whole: boolean,
+): Merged => merged(wasm.aprs_merge(settings, base, js(baseEx), edited, js(editedEx), fresh, js(freshEx), whole));
 export const aprsPlan = (settings: Uint8Array, base: Uint8Array, baseEx: Extras, want: Uint8Array, wantEx: Extras): SettingsPlan =>
   JSON.parse(wasm.aprs_plan(settings, base, js(baseEx), want, js(wantEx)));
 export const aprsRecordLen = () => wasm.aprs_record_len();
+/** A record length Console writes: its own, or an older radio's (before smart beacons and 70 cm, 0.9.11). */
+export const aprsLengthOk = (len: number) => wasm.aprs_length_ok(len);
 export const aprsBackup = (settings: Uint8Array, record: Uint8Array, extras: Extras, saved: string, radio: Record<string, string>) =>
   wasm.aprs_backup(settings, record, js(extras), saved, js(radio));
 export const aprsRestore = (text: string): Restored => JSON.parse(wasm.aprs_restore(text));

@@ -1,8 +1,9 @@
 <script lang="ts">
-  // The write's steps: the backup read (saved as a file), the diff with ferrite's own checks, the write on confirm,
+  // The write's steps: the backup read (kept in memory, LINK-21.2), the diff with ferrite's own checks, the write on confirm,
   // and the read back.
   import { channels, writeCount } from "../channels.svelte";
   import type { Change } from "../core";
+  import KeptBackup from "./KeptBackup.svelte";
 
   const w = $derived(channels.write);
   const plan = $derived(w && w.step !== "backup" ? w.plan : null);
@@ -10,8 +11,17 @@
   const pre = $derived(w && w.step !== "backup" ? w.presets : null);
   const problems = $derived([...(plan?.problems ?? []), ...(pre?.problems ?? [])]);
   const changes = $derived([...(plan?.changes ?? []), ...(pre?.changes ?? [])]);
+  /** console#55, #104: channels that only change number (a renumber, insert or move). Their record diffs (written at
+   *  the new number, deleted at the old) show as one "moved" line each instead. */
+  const moves = $derived(plan?.moves ?? []);
+  const movedName = $derived(new Map((channels.table.channels ?? []).map((c) => [c.number, c.name])));
+  const listed = $derived.by(() => {
+    const to = new Set(moves.map((m) => m.to));
+    const from = new Set(moves.map((m) => m.from));
+    return changes.filter((c) => c.what !== "channel" || !((c.kind !== "deleted" && to.has(c.number)) || (c.kind === "deleted" && from.has(c.number))));
+  });
   const groups = $derived.by(() => {
-    const c = changes;
+    const c = listed;
     const of = (k: Change["kind"]) => c.filter((x) => x.kind === k);
     return [
       { kind: "added", title: "Added", items: of("added") },
@@ -37,7 +47,11 @@
   };
   /** The change list's one-line summary (the list itself is folded: most writes don't need reading row by row). */
   const summary = $derived(
-    [...groups.map((g) => `${g.items.length} ${g.title.toLowerCase()}`), ...(w && w.step !== "backup" && w.home ? ["home channel"] : [])].join(" · "),
+    [
+      ...(moves.length ? [`${moves.length} moved`] : []),
+      ...groups.map((g) => `${g.items.length} ${g.title.toLowerCase()}`),
+      ...(w && w.step !== "backup" && w.home ? ["home channel"] : []),
+    ].join(" · "),
   );
   let listOpen = $state(false);
   // Every write starts folded.
@@ -61,7 +75,7 @@
           <p class="sub">{channels.progress.label}</p>
         {/if}
       {:else if w.step === "review"}
-        <p class="ok">Backup saved: <b>{w.backupName}</b> (your downloads). Load it here to put the radio back.</p>
+        <KeptBackup kept={w.kept} what="channels and zones" close={() => channels.closeWrite()} />
         {#if w.drifted}
           <p class="note">The radio changed since the table was read: this diff is against the radio as it is now.</p>
         {/if}
@@ -73,11 +87,27 @@
             </ul>
           </div>
         {/if}
-        {#if !changes.length && !w.home}
+        {#if !changes.length && !moves.length && !w.home}
           <p>Nothing to write: the radio already holds the table.</p>
         {:else}
+          {#if moves.length}
+            <p class="note">
+              {moves.length === 1 ? "1 channel changes number" : `${moves.length} channels change number`}: each is written at its new number{plan?.ops.some((o) => o.kind === "delete" && o.what === "channel") ? ", and a number left empty is cleared" : ""}. A slot on the radio that was on a moved number tunes what's there now.
+            </p>
+          {/if}
           <details class="diff" bind:open={listOpen}>
             <summary><b>{summary}</b><span class="more">{listOpen ? "Hide the list" : "Show the list"}</span></summary>
+            {#if moves.length}
+              <h3 class="changed">Moved ({moves.length})</h3>
+              <ul>
+                {#each moves as m (m.from)}
+                  <li>
+                    <span class="what">Ch {m.from} → {m.to}</span>
+                    <span class="nm">{movedName.get(m.to) || "(no name)"}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
             {#each groups as g (g.kind)}
               <h3 class={g.kind}>{g.title} ({g.items.length})</h3>
               <ul>
@@ -129,6 +159,7 @@
           <p class="note">Write could not be verified: the radio's channels, zones or settings differ from the table.</p>
           <p class="sub">The table keeps your edits. Review the changes and try Write again to compare them with the radio.</p>
         {/if}
+        <KeptBackup kept={w.kept} what="channels and zones" written close={() => channels.closeWrite()} />
         <div class="actions"><button class="btn primary" onclick={() => channels.closeWrite()}>Close</button></div>
       {/if}
     </div>

@@ -21,13 +21,15 @@ import {
 } from "./core";
 import { Link, TimeoutError } from "./link";
 import { radio } from "./radio.svelte";
-import { signatureOf, signatureText, splitPicked, type Signed } from "./signature";
+import { signatureOf, signatureProblem, splitPicked, type Signed } from "./signature";
 import { sleep, type Transport } from "./transport/types";
 import { appFetch } from "./appfetch";
-import { newerFirmware } from "./updates.svelte";
+import { feed, newerFirmware } from "./updates.svelte";
+import { feedNotes, type ReleaseNote } from "./notes";
 import { LAYOUT_MOVING, markFrom, migrate } from "./migrate.svelte";
 import { writeParts } from "./parts";
 import { devOpts } from "./devopts.svelte";
+import { downgrade, releaseProblem } from "./feed";
 
 const CMD_PROBE = 0x42;
 const ACK = 0x06;
@@ -87,6 +89,16 @@ class Firmware {
   get devUnsigned() {
     return devOpts.allowUnsigned;
   }
+  /** The picked files came from the update feed: signed, whatever the option (UPD-27). */
+  private fromRelease = false;
+  /** The file was chosen by hand (Advanced), not the release Update offers: an older one is a deliberate downgrade
+   *  (UPD-25.1). */
+  byHand = $state(false);
+  /** UPD-25.1: the release Update offers names this version (the feed's, or Console's manifest's): the signed file
+   *  must be it. */
+  private expect: { version: string; fromFeed: boolean } | null = null;
+  /** The release bundled with this Console (its manifest's version), "" for none. */
+  private shipped = "";
   /** The parts written so far (the "parts" stage). */
   partsDone = $state(0);
   partsTotal = $state(0);
@@ -120,6 +132,8 @@ class Firmware {
   bundled = $state<{ version: string; file: string; sha256: string; minisig?: string; url?: string } | null>(null);
   /** UPD-25: a newer Ferrite is out that speaks another link protocol: it needs a newer Console (its version). */
   needsConsole = $state("");
+  /** UPD-25.2: the release notes from the feed: undefined until it's read, null when it couldn't be (offline). */
+  notes = $state<ReleaseNote[] | null | undefined>(undefined);
   #loading: Promise<void> | null = null;
 
   /** The manifest, once, then the feed: what the page offers besides a file. */
@@ -128,9 +142,12 @@ class Firmware {
       try {
         const r = await appFetch("firmware/manifest.json", { cache: "no-cache" });
         if (r.ok) this.bundled = (await r.json()).ferrite ?? null;
+        this.shipped = this.bundled?.version ?? "";
       } catch {
         // no bundled release in this copy of Console: a file only
       }
+      const f = await feed();
+      this.notes = f ? feedNotes(f) : null;
       const n = await newerFirmware(this.bundled?.version ?? "");
       if (n && "usable" in n) this.bundled = { version: n.usable.version, file: n.usable.file, sha256: n.usable.sha256, url: n.usable.url };
       else if (n) this.needsConsole = n.needsConsole;
@@ -154,7 +171,8 @@ class Firmware {
       const files = [new File([b as BlobPart], r.file)];
       // A .ffw carries its signature inside; a bare .btf's comes from the manifest.
       if (r.minisig) files.push(new File([r.minisig], `${r.file}.minisig`));
-      await this.pick(files);
+      // UPD-27: one from the update feed is signed, developer option or not; UPD-25.1: and is the version it names
+      await this.pick(files, !!r.url, { version: r.version, fromFeed: !!r.url });
     } catch (e) {
       this.error = `The release didn't load (${(e as Error).message}). Choose a file instead.`;
     }
@@ -163,21 +181,40 @@ class Firmware {
   /** The developer option changed: the last picked file is checked again under it. */
   async setDevUnsigned(on: boolean) {
     devOpts.allowUnsigned = on;
-    if (this.picked.length && !this.running) await this.pick(this.picked);
+    if (this.picked.length && !this.running) await this.pick(this.picked, this.fromRelease, this.expect);
   }
 
-  /** The picked files (a .ffw; or a .btf, and its .minisig when there is one), checked by the core. */
-  async pick(picked: FileList | File[]) {
+  /** The picked files, checked by the core: a .ffw; or, for the release Update offers only (a bundled one), a .btf
+   *  and its .minisig. `expect`: that release (UPD-25.1), null for a file chosen by hand (a .ffw only: UPD-28). */
+  async pick(picked: FileList | File[], release = false, expect: { version: string; fromFeed: boolean } | null = null) {
     if (this.running) return;
     const files = Array.from(picked);
     if (!files.length) return;
     this.picked = files;
+    this.fromRelease = release;
+    this.expect = expect;
+    this.byHand = !expect;
     await loadCore();
     this.ffw?.free();
     this.ffw = null;
     this.ffwSummary = null;
     const ffwFile = files.find((f) => /\.ffw$/i.test(f.name));
-    if (ffwFile) return this.pickFfw(ffwFile);
+    if (ffwFile) return this.pickFfw(ffwFile, release);
+    // UPD-28: by hand, only a .ffw. A bare .btf here was mostly someone going back (to stock, or an old release
+    // over newer data) or adding SSB: each has its own place, which says what it keeps.
+    if (!expect) {
+      this.fileName = files[0].name;
+      this.check = null;
+      this.bytes = null;
+      this.signature = null;
+      this.error = /\.btf$/i.test(files[0].name)
+        ? `${files[0].name} is a bare firmware image (.btf): Update installs only a Ferrite update file (.ffw). ` +
+          "To go back to the stock firmware, use Back to stock (it puts your backup back first). For SSB, use Add SSB above with your stock .BTF. " +
+          "For an earlier Ferrite release, choose that release's .ffw."
+        : `${files[0].name} is not a Ferrite update file (.ffw).`;
+      this.stage = "pick";
+      return;
+    }
     const { btf: file, sig } = splitPicked(files);
     this.fileName = file?.name ?? files[0].name;
     this.error = "";
@@ -195,8 +232,10 @@ class Firmware {
     const signature = signatureOf(bytes, sig ? await sig.text() : null);
     this.signature = signature;
     const c = firmwareCheck(bytes);
-    // A signature that doesn't verify refuses the image like a failed check.
-    if (signature.kind === "bad") c.problems.push(signatureText(signature));
+    // UPD-27: a signature that doesn't verify refuses the image like a failed check; none, unless allowed
+    const why = signatureProblem(signature, this.devUnsigned, release);
+    if (why) c.problems.push(why);
+    else this.checkRelease(c.version ?? "", c.problems);
     this.check = c;
     this.bytes = c.problems.length ? null : bytes;
     this.blocks = c.blocks;
@@ -205,7 +244,7 @@ class Firmware {
 
   /** UPD-21, UPD-24: a .ffw checked whole by the core (its signature, every hash, each part's target); then its
    *  image as a picked .btf. */
-  private async pickFfw(file: File) {
+  private async pickFfw(file: File, release = false) {
     this.fileName = file.name;
     this.error = "";
     this.after = null;
@@ -213,7 +252,7 @@ class Firmware {
     this.signature = null;
     let f: FfwFile;
     try {
-      f = new FfwFile(new Uint8Array(await file.arrayBuffer()), this.devUnsigned);
+      f = new FfwFile(new Uint8Array(await file.arrayBuffer()), this.devUnsigned && !release); // UPD-27
     } catch (e) {
       this.check = null;
       this.bytes = null;
@@ -224,6 +263,7 @@ class Firmware {
     const summary = JSON.parse(f.summary()) as FfwSummary;
     const btf = f.btf();
     const c = firmwareCheck(btf);
+    this.checkRelease(summary.version, c.problems); // the signature verified (FfwFile): now its version
     this.signature = summary.signed !== null ? { kind: "signed", comment: summary.signed } : { kind: "unsigned" };
     this.ffw = f;
     this.ffwSummary = summary;
@@ -231,6 +271,21 @@ class Firmware {
     this.bytes = c.problems.length ? null : btf;
     this.blocks = c.blocks;
     if (this.stage !== "failed") this.stage = c.problems.length ? "pick" : "ready";
+  }
+
+  /** UPD-25.1: the release Update offers is the version its feed (or manifest) names, and one from the feed is newer
+   *  than the bundled release; a file chosen by hand isn't checked here. */
+  private checkRelease(signed: string, problems: string[]) {
+    if (!this.expect) return;
+    const why = releaseProblem(signed, this.expect.version, this.expect.fromFeed, this.shipped);
+    if (why) problems.push(why);
+  }
+
+  /** UPD-25.1: the chosen file against the radio's running Ferrite: an older release refused, an older file chosen
+   *  by hand allowed with a note. */
+  get downgrade() {
+    const file = this.ffwSummary?.version ?? this.check?.version ?? "";
+    return downgrade(file, radio.info?.firmware ?? radio.hello?.firmware ?? "", this.byHand);
   }
 
   clearFile() {
@@ -250,6 +305,11 @@ class Firmware {
    *  which knows only HELLO and REBOOT from here). */
   async start() {
     if (this.running || !this.bytes) return;
+    const d = this.downgrade;
+    if (d && "refuse" in d) {
+      this.error = d.refuse;
+      return;
+    }
     const info = radio.info;
     const hello = radio.hello;
     const got = radio.takeForUpdate();

@@ -6,10 +6,13 @@ Console is Svelte 5 (Vite) over a Rust core compiled to WebAssembly, in a Tauri 
 
 ## Set up
 
-- Node 20+, npm, and Rust via rustup (`rust-toolchain.toml` pins it).
-- `cargo install wasm-bindgen-cli --version 0.2.129 --locked`
-- The ferrite checkout next to this one (`../ferrite`).
-- `npm install`, then `npx playwright install chromium` once for the end-to-end tests.
+- Node 22.18+ (`.node-version`), npm, Rust via rustup (`rust-toolchain.toml` pins it) and [just](https://just.systems).
+- `just setup`, then `just --list` for the everyday commands. `just doctor` checks the versions.
+- Setup clones Ferrite beside this checkout (`../ferrite`) at the release with Console's version when it isn't there:
+  Console builds Ferrite's crates from it. An existing `../ferrite` is used as it is.
+- Without a Ferrite build in `../ferrite/target`, setup downloads that release's `.ffw`, reader and restorer into
+  `target/firmware/` for the desktop builds.
+- Optional: `.env` (from `.env.example`) for `just remote RECIPE` on another machine.
 
 ## Run
 
@@ -56,7 +59,10 @@ The release builds, all three systems (maintainers):
 ```sh
 FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh mac                      # the .app and .dmg, on a Mac: one universal app (Apple silicon and Intel; once: rustup target add x86_64-apple-darwin)
 FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh all --host USER@HOST     # Linux and Windows, in Docker on a Linux build box
+FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --host USER@HOST # all three at once: the Mac app here, the other two there
 ```
+
+- `all` builds the web front end once, then Linux and Windows side by side. `release` runs that on the build box while the Mac builds here; the build box's log goes to `target/desktop-remote.log`.
 
 - `FIRMWARE` names the Ferrite release to build in (its signed `.ffw` and the signed reader, `.minisig` beside it). Without it, `../ferrite/target`'s local build goes in.
 - The build box is reached over ssh and needs Docker: `--host`, or `FERRITE_XEON`, or else an ssh host named `xeon`.
@@ -70,6 +76,8 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh all --host
   GitHub release: the updater reads `releases/latest/download/latest.json`), and `feed.json` with the `.ffw`: these
   two go on ferritefw.dev as `releases/latest.json` and `releases/ferrite-X.Y.Z.ffw` (the website repo's
   `src/releases/`), where `FEED` points. Windows' portable `.exe` doesn't update itself: it links to the download.
+  `feed.json` also carries the last 5 Ferrite releases' notes (UPD-25.2), the Ferrite part of the docs repo's
+  `release-notes/X.Y.Z.md` (`--notes DIR`, default `../docs/release-notes`): write the release's notes first.
 - Out: `target/desktop/`. A release ships the `.dmg`, the `.AppImage` and the Windows portable `.exe`.
 - The Mac build is signed with the team's Developer ID and notarized: it needs the "Developer ID Application" certificate in the keychain and the notarization profile `FerriteConsole` (`xcrun notarytool store-credentials FerriteConsole --team-id TEAM --apple-id APPLE_ID`, once). `UNSIGNED=1` builds without. The Linux and Windows builds aren't signed.
 

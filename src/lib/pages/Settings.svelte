@@ -11,7 +11,7 @@
   import HfStationTable from "../components/HfStationTable.svelte";
   import { settings } from "../settings.svelte";
   import { radio } from "../radio.svelte";
-  import { backUp, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
+  import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import { channels } from "../channels.svelte";
   import { dtmf } from "../lists.svelte";
   import { present } from "../settingsNotes";
@@ -56,7 +56,7 @@
 
 
   let notice = $state("");
-  /** Open…: a .ferrite (every part into its page) or an older backup; one notice says what was loaded. */
+  /** Open…: a .dipole (every part into its page) or an older backup; one notice says what was loaded. */
   async function open(e: Event) {
     const f = await picked(e);
     if (!f) return;
@@ -99,9 +99,10 @@
     </div>
     <div class="grp">
       <span class="label">File</span>
-      <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.ferrite) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
-      <button class="btn" disabled={busy || !settings.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.ferrite): these settings with their unwritten edits, the channels, APRS settings and contacts">Save as…</button>
-      <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("settings"))} title="Read the radio's settings and save them to a .ferrite">Back up radio</button>
+      <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.dipole) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
+      <button class="btn" disabled={busy || !settings.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.dipole): these settings with their unwritten edits, the channels, APRS settings and contacts">Save as…</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("settings"))} title="Read the radio's settings and save them to a .dipole">Back up settings</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title="Read everything the radio holds over the link (channels, settings, APRS settings, lists) into one .dipole">Back up everything</button>
       <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
     </div>
     {#if view}
@@ -122,6 +123,7 @@
     {/if}
   </div>
   {#if settings.error}<div class="banner">{settings.error}</div>{/if}
+  {#if settings.lengthNote}<div class="banner warn" data-k="length-note">{settings.lengthNote}</div>{/if}
   {#if notice}<div class="banner ok" aria-live="polite">{notice} <button class="x" aria-label="Dismiss" onclick={() => (notice = "")}>✕</button></div>{/if}
   {#each view?.notes ?? [] as n, i (i)}<div class="banner warn">{n}</div>{/each}
 

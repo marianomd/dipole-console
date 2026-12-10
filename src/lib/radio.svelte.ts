@@ -3,6 +3,7 @@
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
 import { debugLog } from "./debuglog";
+import { identity, DIPOLE_RECORD } from "./dipole";
 import { LiveClient, loadCore, P, parseEvent, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
 import { cablePrefs } from "./cablePrefs.svelte";
@@ -49,6 +50,8 @@ class Radio {
   baud = $state<number | null>(null);
   hello = $state<Hello | null>(null);
   info = $state<Info | null>(null);
+  product = $state<string | null>(null);
+  featureBits = $state(0);
   ui = $state<Ui | null>(null);
   /** LINK-67: the radio state (the radio, each slot) while something wants it (`want(who, SUB_STATE)`); null
    *  otherwise. */
@@ -420,6 +423,18 @@ class Radio {
         this.baud = this.t?.baud ?? this.baud;
       }
     }
+    this.product = null;
+    this.featureBits = 0;
+    try {
+      const raw = await link.readRecord(DIPOLE_RECORD, 1);
+      if (raw) this.product = identity(raw).product;
+      if (this.product === "dipole") {
+        const caps = await link.readRecord(DIPOLE_RECORD, 9);
+        if (caps?.length === 5 && new TextDecoder().decode(caps.subarray(0,4)) === "DPF1") this.featureBits = caps[4];
+      }
+    } catch (e) {
+      if (!(e instanceof RadioError && [2,3].includes(e.status))) debugLog(`feature discovery: ${(e as Error).message}`);
+    }
     if (gen !== this.generation) return;
     this.phase = "connected";
     this.lastEvSeq = null;
@@ -507,6 +522,20 @@ class Radio {
   private takeState(rec: Uint8Array) {
     this.stateRec = rec;
     this.now = stateParse(rec);
+  }
+
+  /** UPD-29: the battery in percent by one `STATE` read (the live state's when something already wants it); null
+   *  when it can't be read (not connected, a radio on another link protocol, no answer). */
+  async battery(): Promise<number | null> {
+    const link = this.link;
+    if (!link || this.phase !== "connected") return null;
+    if (this.now) return this.now.battery_pct;
+    try {
+      const rec = await link.ok(P.msg.STATE, new Uint8Array(), 3000);
+      return stateParse(rec)?.battery_pct ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** LINK-67: the whole state by `STATE`. */
@@ -773,6 +802,8 @@ class Radio {
     this.stateRec = new Uint8Array();
     this.hello = null;
     this.info = null;
+    this.product = null;
+    this.featureBits = 0;
     this.baud = null;
     this.kind = null;
     this.fails = 0;
@@ -825,3 +856,15 @@ class Radio {
 
 export const radio = new Radio();
 export { sleep };
+
+/** The codeplug parts' own `radio` block: what the radio said about itself (INFO), without its unique ID (codeplugs
+ *  get shared; a .ferrite's manifest has the fingerprint for it). */
+export function partRadio(): Record<string, string> {
+  const i = radio.info;
+  const m: Record<string, string> = { connection: radio.label };
+  if (i) {
+    m.firmware = i.firmware;
+    m.callsign = i.callsign;
+  }
+  return m;
+}

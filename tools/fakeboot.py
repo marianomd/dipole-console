@@ -182,18 +182,26 @@ class FakeBoot:
             except (OSError, ValueError):
                 rs = []
             r["reader"] = READER_MARK in self.image()
+            r["restorer"] = RESTORER_MARK in self.image()
             rs.append(r)
             with open(many, "w") as f:
                 json.dump(rs, f)
 
     def after(self, mode_path):
-        """What has the cable after END: the reader's console for the reader image, else None (the simulator)."""
+        """What has the cable after END: the reader's console for the reader image, the restorer's STOCK_RESTORE
+        for the restorer image (BACKUP-13, on the chip as it is), else None (the simulator)."""
         if READER_MARK in self.image():
             return FakeReader(read_mode(mode_path), self.log, mode_path, z=READER_Z_MARK in self.image())
+        if RESTORER_MARK in self.image():
+            return FakeRestore(read_mode(mode_path), self.log, mode_path, as_is=True)
         return None
 
 
 READER_MARK = b"fdump <addr> <len>"
+# The radio's MCU ID as the reader's `sys` says it (and the restorer image's START, the same radio).
+READER_UID = "3F2A91C07D44012389ABCDEF"
+# The restorer image's mark (Console core's RESTORER_MARK, ferrite restorer/src/main.rs).
+RESTORER_MARK = b"Ferrite restorer: BACK13"
 # The Rust reader's help line (ferrite decision 264): it has fdumpz (BACKUP-9.6); hwtest's reader doesn't.
 READER_Z_MARK = b"fdumpz <addr> <len>"
 ZCHUNK = 16384
@@ -236,6 +244,7 @@ class FakeReader:
     Rust reader's image), fdumpz too (BACKUP-9.6), unless MODE.json says "no_fdumpz" (answered `?`, as hwtest).
     "corrupt_every": N spoils every Nth frame once (NAKed); "cut_every": N sends every Nth frame once 100 bytes short
     (Console asks again once the frame's time is up); "icons": a file of 161472 bytes the reader's `mdump 0x08080000 161472` answers with (BACKUP-12.3);
+    "ssb_window": a file of 98304 bytes `mdump 0x08024000 98304` answers with (INST-10.1);
     "wrong_first_dump": the first whole read serves a copy with one
     byte flipped, its frames and CRCs consistent with it, so only `flashcrc` tells (an Intel Mac's report, Nov 16,
     2026)."""
@@ -280,7 +289,7 @@ class FakeReader:
         if not w:
             return b""
         if w[0] == "sys":
-            return self.console("v0.9  FreeRTOS 11  clock HEXT 8 MHz  reset cause 00  flash 1024 KB  uid 3F2A91C07D44012389ABCDEF\n")
+            return self.console(f"v0.9  FreeRTOS 11  clock HEXT 8 MHz  reset cause 00  flash 1024 KB  uid {READER_UID}\n")
         if w[0] == "flash":
             return self.console(f"flash id 5E4016 (Zbit, {len(self.flash) // 1024} KB) status 00 uid 0011223344556677\n")
         if w[0] == "reader":
@@ -300,6 +309,13 @@ class FakeReader:
                 out = "".join(f"{addr + i:X}:{b[i:i + 32].hex().upper()}*{sum(b[i:i + 32]) & 0xFF:02X}\n" for i in range(0, n, 32))
                 # "split_marker": the icons come slowly too, as a radio's 35 s (here one pause)
                 return (PAUSE if self.mode.get("split_marker") else b"") + self.console(out + "dump: end\n")
+            ssb = read_mode(self.mode_path).get("ssb_window")
+            if (addr, n) == (0x08024000, 98304) and ssb:
+                # INST-10.1: the stock image's window the backup looks in for the SSB patch, from MODE.json's
+                # "ssb_window" file (synthetic records in tests, never the real patch)
+                b = open(ssb, "rb").read()
+                out = "".join(f"{addr + i:X}:{b[i:i + 32].hex().upper()}*{sum(b[i:i + 32]) & 0xFF:02X}\n" for i in range(0, n, 32))
+                return self.console(out + "dump: end\n")
             if (addr, n) != (0x080F0000, 16):
                 return self.console("mdump: the fake knows 0x080F0000 16 only\n")
             m = bytes.fromhex(read_mode(self.mode_path).get("marker", "FF" * 16))
@@ -444,13 +460,23 @@ class FakeRestore:
     ranges were scrambled (as after using Ferrite). Anything that would touch calibration or the update area is
     recorded as an error and refused, as the radio's guard refuses it."""
 
-    def __init__(self, mode, log=lambda *a: None, mode_path=None):
-        self.mode, self.log, self.mode_path = mode, log, mode_path
-        self.want = bytes(load_flash(mode))
-        chip = bytearray(self.want)
-        rng = random.Random(3)
-        for s, e in WRITABLE:
-            chip[s:e] = rng.randbytes(e - s)
+    def __init__(self, mode, log=lambda *a: None, mode_path=None, as_is=False):
+        """`as_is`: the restorer image's (BACKUP-13), on the chip as MODE's "flash" is, expected back with Ferrite's
+        ranges erased (Install's clean start, BACKUP-1.6); otherwise Ferrite's restore over the link, on a chip whose
+        Ferrite ranges were scrambled, expected back as "flash"."""
+        self.mode, self.log, self.mode_path, self.as_is = mode, log, mode_path, as_is
+        flash = bytes(load_flash(mode))
+        chip = bytearray(flash)
+        if as_is:
+            want = bytearray(flash)
+            for s, e in WRITABLE:
+                want[s:e] = b"\xff" * (min(e, len(want)) - s) if s < len(want) else b""
+            self.want = bytes(want)
+        else:
+            self.want = flash
+            rng = random.Random(3)
+            for s, e in WRITABLE:
+                chip[s:e] = rng.randbytes(e - s)
         self.chip = chip
         self.buf = b""
         self.errors, self.erased, self.programmed, self.crcs = [], 0, 0, 0
@@ -464,7 +490,7 @@ class FakeRestore:
             rest += struct.pack("<II", s, e)
         # The MCU's unique ID last (decision 263): the simulator's own (sim/src/fake.rs), as its INFO says, unless
         # the mode names another ("uid": 24 hex digits, the three words lowest first; "" for an older Ferrite).
-        uid = self.mode.get("uid", "3F2A91C07D440E18A2B65C93")
+        uid = self.mode.get("uid", READER_UID if self.as_is else "3F2A91C07D440E18A2B65C93")
         if uid:
             rest += struct.pack("<III", *(int(uid[8 * i:8 * i + 8], 16) for i in range(3)))
         return link_frame(STOCK_RESTORE | 0x80, seq, b"\x00" + rest)
@@ -486,6 +512,9 @@ class FakeRestore:
             ty, seq, pl = body[0], body[1], body[2:-2]
             if ty != STOCK_RESTORE:
                 out += link_frame(ty | 0x80, seq, b"\x07")
+                continue
+            if pl[:1] == b"\x00":
+                out += self.start_answer(seq)  # START (the restorer is asked until it answers)
                 continue
             out += link_frame(STOCK_RESTORE | 0x80, seq, self.serve(pl))
             if pl[:1] == b"\x04":

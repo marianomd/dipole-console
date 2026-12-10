@@ -1,33 +1,60 @@
 // Radio Settings as Svelte state: the record read from the radio (`base`) with the values of the settings it doesn't
 // carry (`baseExtras`: Watch and Battery Save, read from the radio record), the record and values being edited, and
-// the view of them (the radio's menu: numbers, names, values, choices). Read, write (a fresh read saved as a backup
-// file first, then the diff, then the write on confirm: the records' write session, then a read back), backup
-// files out and back in. Every value, choice, check and diff is the Rust core's (ferrite's own App and link session);
+// the view of them (the radio's menu: numbers, names, values, choices). Read, write (a fresh read kept in memory as
+// the backup first, LINK-21.2, then the diff, then the write on confirm: the records' write session, then a read
+// back), backup files back in. Every value, choice, check and diff is the Rust core's (ferrite's own App and link session);
 // this file moves records and lines.
+import { lengthNote } from "./recordLength";
+import { backupFailed } from "./backupError";
 import {
   extrasFromAcars,
   extrasFromRadio,
   P,
-  settingsBackup,
+  settingsCodeplugPart,
   settingsLen,
+  settingsMerge,
   settingsPlan,
   settingsRestore,
   settingsKeepPin,
+  settingsKeepRadioOnly,
   settingsSet,
   settingsView,
   type Extras,
+  type Merged,
+  type SettingChange,
   type SettingsPlan,
   type SettingsView,
 } from "./core";
-import { download, stamp } from "./channels.svelte";
 import { RadioError, WriteError, type Link } from "./link";
-import { radio } from "./radio.svelte";
+import { prewrite, type Kept } from "./prewrite";
+import { partRadio, radio } from "./radio.svelte";
 
 export type SettingsWriteStep =
   | { step: "backup" }
-  | { step: "review"; plan: SettingsPlan; fresh: Uint8Array; backupName: string; drifted: boolean }
+  | {
+      step: "review";
+      plan: SettingsPlan;
+      fresh: Uint8Array;
+      /** LINK-21.2: the fresh read, kept in memory (Put the radio back, Save this backup…). */
+      kept: Kept;
+      /** LINK-21.1: what is written: the edits on the radio's record as it is now (a loaded file whole). */
+      want: Uint8Array;
+      wantEx: Extras;
+      /** What changed on the radio since the editor's read, and which of those the write replaces. */
+      radio: SettingChange[];
+      overridden: SettingChange[];
+      /** A loaded file (a backup, a codeplug), written whole. */
+      whole: boolean;
+      /** LINK-26: the loaded file's settings that only the radio changes, left as the radio has them. */
+      radioOnly?: string[];
+    }
   | { step: "writing"; plan: SettingsPlan }
-  | { step: "done"; plan: SettingsPlan; verified: boolean; error: string };
+  | { step: "done"; plan: SettingsPlan; verified: boolean; error: string; kept: Kept };
+
+/** LINK-21.1: the review step of a write from the merge (shared with APRS settings). */
+export function reviewStep(plan: SettingsPlan, fresh: Uint8Array, kept: Kept, m: Merged, whole: boolean, radioOnly: string[] = []): SettingsWriteStep {
+  return { step: "review", plan, fresh, kept, want: m.record, wantEx: m.extras, radio: m.radio, overridden: m.overridden, whole, radioOnly };
+}
 
 export const same = (a: Uint8Array | null, b: Uint8Array | null) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -80,6 +107,13 @@ class RadioSettings {
   /** The record came from a codeplug, which never carries the PIN lock: the radio's own is kept (taken from the
    *  record read before the write). */
   keepPin = false;
+  /** LINK-21.4: the loaded file's settings that only the radio changes, left as the radio has them when it opened. */
+  radioOnly: string[] = [];
+  /** `base` is a read from the radio (not a file loaded before any read): the write merges the edits onto the radio's
+   *  record as it is then (LINK-21.1). */
+  baseFromRadio = false;
+  /** The editor holds a loaded file (a backup, a codeplug): it is written whole. */
+  whole = false;
 
   /** Settings whose value differs from what was read. */
   get dirty(): Set<string> {
@@ -100,23 +134,6 @@ class RadioSettings {
     return Object.fromEntries(v.groups.flatMap((g) => g.items.map((i) => [i.id, i.value])));
   }
 
-  private radioMeta(): Record<string, string> {
-    const i = radio.info;
-    const m: Record<string, string> = { connection: radio.label };
-    if (i) {
-      m.firmware = i.firmware;
-      m.callsign = i.callsign;
-      if (i.uid_text) m.uid = i.uid_text;
-    }
-    return m;
-  }
-
-  private fileBase() {
-    const i = radio.info;
-    const who = (i?.callsign || i?.uid_text?.replace(/\s/g, "").slice(0, 10) || "radio").replace(/[^A-Za-z0-9-]/g, "");
-    return `ferrite-${who}-${stamp()}-settings`;
-  }
-
   /** The settings record from the radio (READ what 1, in parts) and the terminal-backed values (its dump). */
   async readRadio(): Promise<{ record: Uint8Array; extras: Extras }> {
     const link = radio.connectedLink;
@@ -131,8 +148,11 @@ class RadioSettings {
     }
   }
 
-  private took(r: Uint8Array, extras: Extras, source: string) {
+  private took(r: Uint8Array, extras: Extras, source: string, fromRadio = true) {
     this.base = r;
+    this.baseFromRadio = fromRadio;
+    this.whole = false;
+    this.radioOnly = [];
     this.baseExtras = extras;
     this.show(r, extras);
     this.baseValues = this.values(this.view!);
@@ -169,15 +189,17 @@ class RadioSettings {
   revert() {
     if (!this.base) return;
     this.show(this.base, this.baseExtras);
+    this.whole = false;
+    this.radioOnly = [];
     this.refused = {};
     this.source = "Edits undone: as read";
   }
 
-  async backupRadio(): Promise<{ record: Uint8Array; extras: Extras; name: string }> {
+  /** LINK-21.2: a fresh read, kept in memory as the write's backup (a .ferrite's settings part); no file. */
+  async backupRadio(): Promise<{ record: Uint8Array; extras: Extras; kept: Kept }> {
     const { record, extras } = await this.readRadio();
-    const name = `${this.fileBase()}-backup.json`;
-    await download(name, settingsBackup(record, extras, new Date().toISOString(), this.radioMeta()), "application/json");
-    return { record, extras, name };
+    const kept = prewrite.keep("settings", { settings: settingsCodeplugPart(record, extras, new Date().toISOString(), partRadio()) }, radio.label);
+    return { record, extras, kept };
   }
 
   /** A backup file (or a codeplug's settings.json) into the editor as unwritten changes (Write then shows the diff to
@@ -190,9 +212,15 @@ class RadioSettings {
       // A codeplug has no PIN lock: the radio's own (as read) stays, and the write takes it from its fresh read.
       if (codeplug && this.base) rec = settingsKeepPin(rec, this.base);
       const extras = { ...this.extras, ...r.extras };
-      if (!this.base) this.took(rec, extras, "");
+      // LINK-26: what only the radio changes (region, Extend TX, PIN, setup, ports) stays the radio's, as its menu
+      // here can't change it either; the write takes it again from its fresh read.
+      let kept: string[] = [];
+      if (this.base) ({ record: rec, kept } = settingsKeepRadioOnly(rec, extras, this.base));
+      this.radioOnly = kept;
+      if (!this.base) this.took(rec, extras, "", false);
       else this.show(rec, extras);
-      this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})`;
+      this.whole = true;
+      this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})${kept.length ? `; as the radio has ${kept.length === 1 ? "it" : "them"} (changed only on the radio): ${kept.join(", ")}` : ""}`;
       this.keepPin = codeplug;
       return true;
     } catch (e) {
@@ -201,20 +229,30 @@ class RadioSettings {
     }
   }
 
-  /** Step 1: a fresh read saved as a backup file, then the diff (and ferrite's dry run) against it. */
+  /** Step 1: a fresh read kept as the backup (LINK-21.2); the edits put on it (LINK-21.1: only the fields edited since the
+   * read; what the radio changed meanwhile stays, and the dialog lists it); then the diff (and ferrite's dry run). */
   async startWrite() {
     if (!this.record) return;
     this.error = "";
     this.write = { step: "backup" };
     try {
-      const { record: fresh, extras, name } = await this.backupRadio();
+      const { record: fresh, extras, kept } = await this.backupRadio();
       if (this.keepPin) this.show(settingsKeepPin(this.record, fresh), this.extras);
-      const plan = settingsPlan(fresh, extras, this.record!, this.extras);
-      const drifted = !!this.base && (!same(this.base, fresh) || JSON.stringify(this.baseExtras) !== JSON.stringify(extras));
-      this.write = { step: "review", plan, fresh, backupName: name, drifted };
+      let m: Merged =
+        this.base && this.baseFromRadio
+          ? settingsMerge(this.base, this.baseExtras, this.record!, this.extras, fresh, extras, this.whole)
+          : { record: this.record!, extras: this.extras, radio: [], overridden: [] };
+      let radioOnly: string[] = [];
+      if (this.whole) {
+        const k = settingsKeepRadioOnly(m.record, m.extras, fresh);
+        m = { ...m, record: k.record };
+        radioOnly = [...new Set([...this.radioOnly, ...k.kept])];
+      }
+      const plan = settingsPlan(fresh, extras, m.record, m.extras);
+      this.write = reviewStep(plan, fresh, kept, m, this.whole, radioOnly);
     } catch (e) {
       this.write = null;
-      this.error = `Nothing written: the backup read failed (${(e as Error).message}).`;
+      this.error = backupFailed(e);
     }
   }
 
@@ -224,8 +262,9 @@ class RadioSettings {
     const link = radio.connectedLink;
     if (!w || w.step !== "review" || !link || w.plan.problems.length || !(w.plan.ops.length || w.plan.cmds.length)) return;
     const plan = w.plan;
-    const want = this.record!;
-    const wantEx = this.extras;
+    const want = w.want;
+    const wantEx = w.wantEx;
+    const kept = w.kept;
     this.write = { step: "writing", plan };
     let error = "";
     radio.busy = this.busy = "Writing settings";
@@ -241,15 +280,12 @@ class RadioSettings {
     try {
       const back = await this.readRadio();
       verified = !error && same(back.record, want) && !settingsPlan(back.record, back.extras, want, wantEx).changes.length;
+      // A failed write leaves `base` the editor's read: the next write merges the same edits onto the radio again.
       if (!error) this.took(back.record, back.extras, `Written to ${radio.label} and read back at ${new Date().toLocaleTimeString()}`);
-      else {
-        this.base = back.record;
-        this.baseExtras = back.extras;
-      }
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }
-    this.write = { step: "done", plan, verified, error };
+    this.write = { step: "done", plan, verified, error, kept };
   }
 
   closeWrite() {
@@ -259,6 +295,11 @@ class RadioSettings {
   /** The radio's record length is this Console's (else the record isn't written: LINK-21). */
   get lengthOk() {
     return !this.base || this.base.length === settingsLen();
+  }
+
+  /** LINK-21: why Write is off when the lengths differ, and what to do; "" when they match. */
+  get lengthNote() {
+    return this.base ? lengthNote(this.base.length, settingsLen()) : "";
   }
 }
 

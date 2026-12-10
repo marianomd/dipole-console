@@ -1,14 +1,17 @@
 <script lang="ts">
   let iconsNote = $state("");
-  // Install as a full-screen wizard (Alex, Oct 29): Connect → Back up → SSB → Install → Done, one step on screen.
+  // Dipole keeps a separate optional SSB step after the verified backup.
   // The flow and every gate are install.svelte.ts's (decision 261; BACKUP-2: nothing writes until the backup is
   // verified and saved): this only shows the step the flow is at. It can't be closed while the radio is busy.
   import { install as I, markerText } from "../install.svelte";
-  import { firmware } from "../firmware.svelte";
   import { Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
+  import { saveLine } from "../download";
   import { signatureText } from "../signature";
   import { bridgeEnabled } from "../transport/bridge";
+  import { loadParts } from "../codeplug.svelte";
+  import { channels } from "../channels.svelte";
+  import { settings } from "../settings.svelte";
 
   let { onclose, home = "#/live" }: { onclose: () => void; home?: string } = $props();
   const bridge = bridgeEnabled();
@@ -44,12 +47,58 @@
     onclose();
     location.hash = "#/firmware";
   }
-  /** The backup found Ferrite: the cable goes to Update, which sends Ferrite through the bootloader (ferrite#421). */
-  function updateInstead() {
+  /** The backup found Dipole: the cable goes to Update, which sends Dipole through the bootloader (ferrite#421). */
+  let freshOk = $state(false);
+
+  /** BACKUP-2.3: Start fresh's "Save a codeplug first": the cable goes back to Console's usual connection and the
+   *  Channels page opens, where File › Save as… saves it; Install is started again after. */
+  async function saveCodeplugFirst() {
     const t = I.handToUpdate();
     if (!t) return;
+    await radio.handBack(t).catch(() => {});
+    close();
+    location.hash = "#/channels";
+  }
+
+  /** BACKUP-1.6: Dipole answered at connect: the cable becomes Console's usual connection, and Update takes it from
+   *  there as for any radio running Dipole (nothing was backed up or written here). */
+  async function updateInstead() {
+    const t = I.handToUpdate();
+    if (!t) return;
+    await radio.handBack(t).catch(() => {});
     toUpdate();
-    void firmware.fromInstall(t);
+  }
+
+  /** console#177: what the backup's old Dipole data holds, in one line. */
+  const found = $derived.by(() => {
+    const r = I.recovered;
+    if (!r) return "";
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+    const bits = [
+      r.channels ? n(r.channels, "channel", "channels") : "",
+      r.zones ? n(r.zones, "zone", "zones") : "",
+      r.settings ? "the settings" : "",
+      r.contacts ? n(r.contacts, "contact", "contacts") : "",
+    ].filter(Boolean);
+    return bits.length ? `Found in the backup: ${bits.length > 1 ? `${bits.slice(0, -1).join(", ")} and ${bits.at(-1)}` : bits[0]}.` : "";
+  });
+  let putBackNote = $state("");
+
+  /** console#177: the recovered data into Channels, Settings and Contacts as unwritten changes (as Open… loads a
+   *  codeplug), then the Channels write: the usual fresh read, the changes shown, then confirm. */
+  async function putBack() {
+    const r = I.recovered;
+    if (!r || radio.phase !== "connected") return;
+    putBackNote = await loadParts(r.parts, "the old data in the Install backup");
+    if (putBackNote) return;
+    onclose();
+    if (r.parts.channels) {
+      location.hash = "#/channels";
+      await channels.startWrite();
+    } else if (r.parts.settings) {
+      location.hash = "#/settings";
+      await settings.startWrite();
+    } else location.hash = "#/aprs-contacts";
   }
 
   async function picked(e: Event) {
@@ -63,6 +112,7 @@
     const files = Array.from(e.dataTransfer?.files ?? []);
     if (files.length) await I.pickFile("stock", files);
   }
+
   async function checkSaved(e: Event) {
     const el = e.currentTarget as HTMLInputElement;
     const f = el.files?.[0];
@@ -111,6 +161,31 @@
   </div>
 {/snippet}
 
+<!-- console#177: the old data the clean install clears, read from the backup: one line, then Save as codeplug, and
+     once installed, Put it back on the radio (each page's usual write). -->
+{#snippet recovered(done: boolean)}
+  {#if I.recovered}
+    <div class="recovered" role="group" aria-label="Recovered from the backup" data-k="recovered">
+      {#if found}
+        <p data-k="recovered-found">{found}{done ? "" : " Console can put it back after the install."}</p>
+        {#if I.recovered.notes.length}<p class="sub" data-k="recovered-notes">{I.recovered.notes.join(" ")}</p>{/if}
+        <div class="row">
+          <button class="btn" onclick={() => I.saveRecovered()}>Save as codeplug…</button>
+          {#if done}
+            <button class="btn primary" disabled={radio.phase !== "connected"} onclick={putBack}>Put it back on the radio</button>
+          {/if}
+        </div>
+        {#if done && radio.phase !== "connected"}<p class="sub">Finish the setup on the radio and connect to it (top bar), then put it back.</p>{/if}
+        {#if done && radio.phase === "connected"}<p class="sub">Channels opens with the changes to write; the settings and contacts wait on their pages.</p>{/if}
+        {#if I.recoveredNote}<p class="sub" data-k="recovered-note" aria-live="polite">{I.recoveredNote}</p>{/if}
+        {#if putBackNote}<p class="warn">{putBackNote}</p>{/if}
+      {:else if !done}
+        <p class="sub" data-k="recovered-none">{I.recovered.why} Dipole installs as usual.</p>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet err(at: string)}
   {#if I.error && I.errorAt === at}<div class="err" role="alert">{I.error}</div>{/if}
 {/snippet}
@@ -133,6 +208,7 @@
         <li>Dipole runs on the Radtel RT-950 Pro, and radios built on the same hardware.</li>
         <li>Plug in the programming cable and turn the radio on. It can still run its stock firmware: that's what Install is for.</li>
         <li>Console first backs up the radio's whole flash. Nothing is written until you have saved that file.</li>
+        <li data-k="install-charge"><strong>Charge the radio to over 50% first.</strong> Console can't read the battery of a radio on its stock firmware, and an install that stops part way can leave it without working firmware.</li>
       </ul>
       {#if I.releaseError}<p class="warn">{I.releaseError}</p>{/if}
       {@render err("connect")}
@@ -140,12 +216,39 @@
     {:else if step === 2}
       <h3>Back up the radio</h3>
       {#if I.connected}<p class="sub">Connected: <span data-k="port">{I.label}</span>.</p>{/if}
-      {#if I.backupStep === "idle"}
+      {#if I.backupStep === "idle" && I.ferriteAnswered && I.connected}
+        <div class="note" role="status" data-k="ferrite-answered">
+          <p><strong>This radio runs Dipole ({I.ferriteAnswered}): use Update.</strong> Install is for a radio that doesn't run Dipole. Update keeps your channels and settings.</p>
+          <div class="row">
+            <button class="btn" onclick={close}>Cancel</button>
+            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Go to Update</button>
+          </div>
+          <details class="fresh" data-k="start-fresh">
+            <summary>Start fresh: erase everything and reinstall…</summary>
+            <p class="warn">This erases every channel, zone, setting, contact and message on the radio, then installs Dipole as on a new radio. Its SSB patch stays. Console backs the radio up first, as for any install.</p>
+            <div class="row">
+              <button class="btn" disabled={I.running} onclick={saveCodeplugFirst}>Save a codeplug first</button>
+            </div>
+            <label class="tick"><input type="checkbox" bind:checked={freshOk} data-k="fresh-ok" /> I understand this erases all channels, zones, settings and messages on the radio</label>
+            <div class="row">
+              <button class="btn danger" disabled={!freshOk || I.running} onclick={() => I.beginStartFresh()}>Erase everything and reinstall</button>
+            </div>
+          </details>
+        </div>
+      {:else if I.backupStep === "idle" && I.updateMode && I.connected}
+        <div class="note" role="status" data-k="update-mode">
+          <p><strong>Your radio is in update mode.</strong> If it runs Dipole, turn it off and on normally and connect again, so Console can keep your channels and settings. If it runs stock or another firmware, go on.</p>
+          <div class="row">
+            <button class="btn" disabled={I.running} onclick={() => I.recheckRadio()}>Connect again</button>
+            <button class="btn primary" disabled={I.running} onclick={() => I.goOnFromUpdateMode()}>Go on</button>
+          </div>
+        </div>
+      {:else if I.backupStep === "idle"}
         <p>Console loads a small read-only reader into the radio, reads all 4 MB of its flash and checks it against the radio's own CRC. About 4 minutes.</p>
-        {#if !I.readerFile}<p class="warn">This copy of Console can't take a backup: it has no reader image. Choose one under Advanced on the Install page.</p>{/if}
+        {#if I.readerProblem}<p class="warn" role="alert" data-k="reader-problem">{I.readerProblem}</p>{:else}{@render err("backup")}{/if}
         <div class="row">
           <button class="btn" onclick={close}>Cancel</button>
-          <button class="btn primary" disabled={!I.connected || I.running || !I.readerFile} onclick={() => I.backUp()}>Back up the radio</button>
+          <button class="btn primary" disabled={!I.connected || I.running || !!I.readerProblem} onclick={() => I.backUp()}>Back up the radio</button>
         </div>
       {:else if I.backupStep === "running"}
         {@render progress()}
@@ -164,7 +267,7 @@
         {#if I.connected}
           <div class="row">
             <button class="btn" onclick={close}>Cancel</button>
-            <button class="btn primary" disabled={I.running || !I.readerFile} onclick={() => I.backUp()}>Try again</button>
+            <button class="btn primary" disabled={I.running || !!I.readerProblem} onclick={() => I.backUp()}>Try again</button>
           </div>
         {:else}
           {@render connect(true, true)}
@@ -183,7 +286,10 @@
               not read by this reader
             {:else if I.iconsStock}
               stock's, kept with this backup (Back to stock puts them back)
-              <button class="btn quiet" onclick={async () => (iconsNote = (await I.saveIcons()) ? "Saved." : "")}>Save them as a file…</button>
+              <button class="btn quiet" onclick={async () => {
+                const r = await I.saveIcons();
+                iconsNote = r ? saveLine(r, "Saved") : "";
+              }}>Save them as a file…</button>
               {iconsNote}
             {:else}
               not stock's: an earlier Dipole install wrote over them (Back to stock needs them from a file)
@@ -242,6 +348,7 @@
       </div>
     {:else if step === 4}
       <h3>Ready to install</h3>
+      <p class="good" data-k="saved">Backup saved: {I.savedWhere}</p>
       {#if I.ferrite && I.ferriteCheck}
         <p><span data-k="release">Dipole {I.ferriteCheck.version ?? "(no version)"}</span>{#if I.ferriteSource === "bundled"}<span class="sub">, included with Console, checksum checked</span>{:else}<span class="sub">, from {I.ferrite.name}</span>{/if}{#if I.ssb}<span class="sub">, with your SSB patch</span>{/if}</p>
         <!-- A bad signature is also in the image's problems (the install block says it). -->
@@ -251,7 +358,28 @@
       {:else if I.releaseError}
         <p class="warn">{I.releaseError}</p>
       {/if}
+      <!-- Keep an existing patch, use the supplied stock file, or install without SSB. -->
+      {#if I.ssb}
+        <p class="good" data-k="ssb">Found the SSB patch on the radio. USB, LSB and CW will work.</p>
+      {:else if I.icons && !I.iconsStock}
+        <p class="sub" data-k="ssb">SSB: the radio keeps what it has. To add it, use Firmware › Add SSB after the install.</p>
+      {:else}
+        <p class="sub" data-k="ssb">No SSB patch found on the radio. Dipole installs without it, so USB, LSB and CW stay hidden. You can add them later in Firmware › Add SSB, with your stock .BTF file.</p>
+      {/if}
       {#if I.installStep === "idle"}
+        {#if I.leftover}
+          <div class="note warn-box" role="status" data-k="leftover">
+            {#if I.startFresh}
+            <p><strong>Start fresh: everything on the radio will be erased.</strong> Every channel, zone, setting, contact and message goes; Dipole then starts as on a new radio. Its SSB patch stays. The backup you just saved still holds what was there. Erasing takes about half a minute more.</p>
+            {:else}
+            <p><strong>Old Dipole data is on this radio's chip and will be erased.</strong> It is from an earlier Dipole install, and other firmware may have written over it since, so it can't be trusted as it stands: Dipole starts fresh. The backup you just saved still holds the old data. Erasing takes about half a minute more.</p>
+            <p>If this radio runs Dipole and works, stop here: start it normally and use Update.</p>
+            <p class="sub">This backup can't take the radio back to stock. Keep the backup from before Dipole for that.</p>
+            {/if}
+            {@render recovered(false)}
+            <label class="tick"><input type="checkbox" bind:checked={I.eraseOk} data-k="erase-ok" /> Erase the old Dipole data and install</label>
+          </div>
+        {/if}
         {#if I.installBlock}
           <p class="warn" data-k="install-block">{I.installBlock}</p>
         {:else}
@@ -263,10 +391,9 @@
         {/if}
         {#if elsewhere}{@render connect(true, false)}{/if}
         <div class="row">
-          <button class="btn quiet back" onclick={() => (ssbPast = false)}>Back</button>
           <button class="btn" onclick={close}>Cancel</button>
           {#if I.connected || elsewhere}
-            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>Install Dipole</button>
+            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>{I.leftover ? "Erase old data and install" : "Install Dipole"}</button>
           {:else}
             <!-- The cable was let go (unplugged, or the wizard closed): connect again here, then Install. -->
             {#if bridge}<button class="btn" disabled={radio.phase !== "idle"} onclick={() => I.connect("bridge")}>Bridge</button>{/if}
@@ -304,6 +431,7 @@
         <p>{I.installed ? `The radio runs Dipole ${I.installed}.` : "The radio restarts into Dipole. Finish the setup on the radio."}</p>
         {#if radio.phase === "connected"}<p class="sub">Console is connected to it as usual.</p>{/if}
       </div>
+      {#if I.recovered && found}{@render recovered(true)}{/if}
       <ul class="notes">
         <li>Finish the first-run setup on the radio.</li>
         <li>Keep your backup file safe. It's the way back (Firmware › Back to stock).</li>
@@ -410,9 +538,6 @@
   .save .row {
     margin-top: 10px;
   }
-  .back {
-    margin-right: auto;
-  }
   .sub,
   .msg {
     color: var(--sub);
@@ -435,6 +560,12 @@
     border: 1px solid var(--red);
     border-radius: 8px;
   }
+  .recovered {
+    margin: 8px 0;
+  }
+  .recovered p {
+    margin: 0 0 6px;
+  }
   .note {
     padding: 12px 14px;
     border: 1px solid var(--line);
@@ -443,6 +574,20 @@
   }
   .note .notes {
     margin-top: 6px;
+  }
+  .btn.danger {
+    border-color: var(--bad, #c0392b);
+    color: var(--bad, #c0392b);
+  }
+  .fresh summary {
+    cursor: pointer;
+    margin-top: 0.75rem;
+  }
+  .tick {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.5rem 0;
   }
   .warn-box {
     border-color: var(--amber);
@@ -482,25 +627,6 @@
   }
   progress {
     width: 100%;
-  }
-  .drop {
-    display: block;
-    padding: 28px 16px;
-    border: 1px dashed var(--line);
-    border-radius: 8px;
-    text-align: center;
-    cursor: pointer;
-    color: var(--sub);
-    overflow-wrap: anywhere;
-  }
-  .drop:hover {
-    background: var(--raised);
-    border-color: var(--blue);
-  }
-  .check {
-    display: flex;
-    gap: 6px;
-    align-items: center;
   }
   .done {
     text-align: center;

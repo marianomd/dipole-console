@@ -58,7 +58,7 @@ test("the example's manifest is what Console writes", () => {
   // Unknown radio facts are left out, not written empty.
   assert.deepEqual(manifest({ settings: "{}" }, { callsign: "" }, "0.1.0").radio, {});
   assert.deepEqual(manifest({ contacts: "{}", channels: "{}" }, {}, "0.1.0").parts, ["channels", "contacts"], "in PARTS order");
-  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole"]);
+  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole", "pager"]);
 });
 
 test("the example's contacts.json is what Console writes", () => {
@@ -191,4 +191,11 @@ test("a version 1 codeplug (before protocol 3) still opens", async () => {
   const back = await readCodeplug(file);
   assert.equal(back.manifest.version, 1);
   assert.equal(JSON.parse(back.parts.channels!).version, 1);
+});
+
+
+test("pager names and Dipole preferences survive a combined codeplug", async () => {
+  const parts: Parts = { pager: JSON.stringify({ format: "ferrite-console-pager-names", version: 1, names: [{ number: 1, capcode: 123456, name: "Test page" }] }), dipole: JSON.stringify({ format: "dipole-custom-settings", version: 1 }) };
+  const back = await readCodeplug(await bytes(await buildCodeplug(parts, manifest(parts, {}, "1.0.4"))));
+  assert.deepEqual(back.parts, parts);
 });

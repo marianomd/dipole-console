@@ -11,6 +11,15 @@ export function signatureOf(image: Uint8Array, minisig: string | null): Signed {
   return c.signed !== null ? { kind: "signed", comment: c.signed } : { kind: "bad", error: c.error ?? "it doesn't verify" };
 }
 
+/** UPD-27: why the image can't be used, or null: a bad signature never; none, only with `allowUnsigned` (a local
+ *  build: release Consoles bundle signed images) and never as a `release` downloaded from the update feed. */
+export function signatureProblem(s: Signed, allowUnsigned: boolean, release = false): string | null {
+  if (s.kind === "bad") return signatureText(s);
+  if (s.kind === "unsigned" && release) return "The release isn't signed by Dipole: Console won't use it.";
+  if (s.kind === "unsigned" && !allowUnsigned) return "unsigned: only a release signed with Dipole's key installs; your own build needs Allow unsigned files (Advanced).";
+  return null;
+}
+
 /** What the page says about it. */
 export function signatureText(s: Signed): string {
   if (s.kind === "signed") return `Signed by Dipole: ${s.comment}`;

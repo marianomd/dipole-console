@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 dist-single/
 target/
@@ -13,3 +13,6 @@ playwright-report/
 /.claude/worktrees/
 public/firmware/
 __pycache__/
+/.env
+/personal.just
+playwright-report-radio/

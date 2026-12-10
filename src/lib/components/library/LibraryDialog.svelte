@@ -20,7 +20,7 @@
   import type { Tune } from "../../tune";
 
   const tabs = [
-    { id: "fixed", label: "Fixed sets", sub: "FRS, GMRS, MURS, PMR446, marine, weather, airband, resource roads, calling" },
+    { id: "fixed", label: "Fixed sets", sub: "By region: calling, licence-free, marine, weather, airband, satellites" },
     { id: "near", label: "Near me", sub: "What's near a place, on a map" },
   ] as const;
   const KINDS: { id: Kind; label: string; what: [string, string] }[] = [
@@ -111,7 +111,7 @@
             {/each}
           </div>
           {#if tuneMode}
-            <p class="note">A repeater tunes with its shift and tones; an airport in AM. To keep a frequency, add it as a channel on Channels &amp; Zones.</p>
+            <p class="note">A repeater tunes with its shift and tones; an airport in NAM (narrow AM). To keep a frequency, add it as a channel on Channels &amp; Zones.</p>
           {:else}
             <p class="note">Added channels land in the table as new rows (green). Nothing goes to the radio until Write, which backs up and shows the diff first.</p>
           {/if}

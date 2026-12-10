@@ -128,3 +128,12 @@ Console supports Dipole's optional ACARS frequency list in Radio Settings. These
 frequencies travel with settings backups and codeplugs; firmware without the record shows them as unavailable.
 The source pin follows the reviewed Ferrite baseline in the firmware release notes, retaining Dipole shortcuts, Watch,
 software squelch and saved HF/AM timing controls. Earlier published downloads remain unchanged.
+
+### Current development compatibility
+
+The current source integrates upstream Console through `01d4199` and matches the firmware integration
+through Ferrite `4c7ea0d3`. Radio Settings includes Dim, PTT B and the FM audio filters; APRS Settings includes
+SmartBeacon presets and 70 cm frequencies. Channel sorting, zone/channel deletion, pre-write recovery,
+long link streams, picture slots and radio-palette Live View follow the integrated firmware.
+Second-slot SSTV uploads require Dipole's read-only capability response; independent product version
+numbers are never used to authorise writing over an older radio's received-picture slot.

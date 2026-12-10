@@ -1,8 +1,8 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    airlines, answers, aprs, aprs_settings, channels, chirp, demo, ffw, firmware, install, keys, library, lists, liveview, log, plan,
-    migrate, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
+    airlines, answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
+    liveview, log, migrate, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
 };
 use wasm_bindgen::prelude::*;
 
@@ -130,6 +130,12 @@ pub fn protocol() -> String {
         "timing": timing::TIMING,
     })
     .to_string()
+}
+
+/// LINK-19.8: the radio's screen colours under `theme` (RGB565, in `ui::PALETTE`'s order).
+#[wasm_bindgen]
+pub fn screen_palette(theme: u8) -> Vec<u16> {
+    ferrite_console_core::ui::palette(theme)
 }
 
 #[wasm_bindgen]
@@ -476,11 +482,12 @@ pub fn restore_file(text: &str) -> Result<String, JsError> {
     Ok(serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio }).to_string())
 }
 
-/// The set's channels as a CHIRP CSV file.
+/// The set's channels as a CHIRP CSV file: `{text, channels, left_out, lost_priority, notes}` (issue #85: what
+/// didn't go in is said).
 #[wasm_bindgen]
 pub fn chirp_export(set: &str) -> Result<String, JsError> {
     let s: plan::Set = from_json(set, "set")?;
-    Ok(chirp::export(&s.channels, &s.zones))
+    Ok(json(&chirp::export_report(&s.channels, &s.zones)))
 }
 
 /// A CHIRP CSV file to `{channels, notes, skipped}`; `zones` (JSON, the table's) let a Comment name a zone.
@@ -565,6 +572,43 @@ pub fn zone_room(table: &str, numbers: &str, zone: i32) -> Result<String, JsErro
     let n: Vec<u16> = from_json(numbers, "numbers")?;
     let z = u16::try_from(zone).ok();
     Ok(zonecap::room(&t, &n, z).err().unwrap_or_default())
+}
+
+// Arranging the channel table (`arrange`, console#55 and #104): each takes the table (JSON `Set`) and its home channel
+// (1-4000, or none) and gives `{set, home, moved: [{from, to}], added}`, or throws why not.
+
+/// The table's channels renumbered by `map` (JSON `[[old, new], ...]`), the zones' priority channels and the home
+/// channel following them (CHAN-18): `{set, home, moved, added}`.
+#[wasm_bindgen]
+pub fn arrange_apply(table: &str, home: Option<u16>, map: &str) -> Result<String, JsError> {
+    let t: plan::Set = from_json(table, "table")?;
+    let m: Vec<(u16, u16)> = from_json(map, "map")?;
+    let map = m.into_iter().collect();
+    let (set, home) = arrange::apply(&t, home, &map).map_err(|e| JsError::new(&e))?;
+    Ok(json(&arrange::Arranged { set, home, moved: arrange::moves(&map), added: None }))
+}
+
+/// Every channel renumbered top to bottom from `start` (1 closes every gap).
+#[wasm_bindgen]
+pub fn arrange_renumber(table: &str, home: Option<u16>, start: u16) -> Result<String, JsError> {
+    let t: plan::Set = from_json(table, "table")?;
+    arrange::renumber(&t, home, start).map(|a| json(&a)).map_err(|e| JsError::new(&e))
+}
+
+/// `channel` (JSON `ChanView`) inserted at number `at`, the channels from there moving one along as far as a gap.
+#[wasm_bindgen]
+pub fn arrange_insert(table: &str, home: Option<u16>, at: u16, channel: &str) -> Result<String, JsError> {
+    let t: plan::Set = from_json(table, "table")?;
+    let c: channels::ChanView = from_json(channel, "channel")?;
+    arrange::insert(&t, home, at, &c).map(|a| json(&a)).map_err(|e| JsError::new(&e))
+}
+
+/// Channels `picked` (JSON numbers) moved together to continuous numbers from `start`.
+#[wasm_bindgen]
+pub fn arrange_move_block(table: &str, home: Option<u16>, picked: &str, start: u16) -> Result<String, JsError> {
+    let t: plan::Set = from_json(table, "table")?;
+    let p: Vec<u16> = from_json(picked, "picked")?;
+    arrange::move_block(&t, home, &p, start).map(|a| json(&a)).map_err(|e| JsError::new(&e))
 }
 
 /// A fixed set's picked channels (indices, JSON) as library entries (JSON), into the zone named `zone`.
@@ -662,6 +706,14 @@ pub fn settings_plan(base: &[u8], base_ex: &str, want: &[u8], want_ex: &str) -> 
     Ok(json(&settings::plan(base, &extras(base_ex)?, want, &extras(want_ex)?)))
 }
 
+/// LINK-21.1: the edits (the editor's read `base` -> `edited`) put on the radio's record as it is now (`fresh`):
+/// `merge::Merged` as JSON (the record and values to write, the radio's changes since the read, the ones the edits
+/// replace).
+#[wasm_bindgen]
+pub fn settings_merge(base: &[u8], base_ex: &str, edited: &[u8], edited_ex: &str, fresh: &[u8], fresh_ex: &str, whole: bool) -> Result<String, JsError> {
+    Ok(json(&settings::merge(base, &extras(base_ex)?, edited, &extras(edited_ex)?, fresh, &extras(fresh_ex)?, whole)))
+}
+
 /// This Console's record length (the radio's INFO says its own).
 #[wasm_bindgen]
 pub fn settings_len() -> u32 {
@@ -679,6 +731,14 @@ pub fn settings_backup(record: &[u8], ex: &str, saved: &str, radio: &str) -> Res
 pub fn settings_codeplug_part(record: &[u8], ex: &str, saved: &str, radio: &str) -> Result<String, JsError> {
     let r = from_json(radio, "radio")?;
     Ok(settings::codeplug_part(record, &extras(ex)?, saved, r))
+}
+
+/// `record` with the settings only the radio changes taken from `from` (the radio's own record: LINK-26), as
+/// `{record, kept}`: `kept` names those that differed.
+#[wasm_bindgen]
+pub fn settings_keep_radio_only(record: &[u8], ex: &str, from: &[u8]) -> Result<String, JsError> {
+    let (rec, kept) = settings::keep_radio_only(record, &extras(ex)?, from);
+    Ok(json(&serde_json::json!({ "record": rec, "kept": kept })))
 }
 
 /// `record` with the PIN lock's fields from `from` (the radio's own record).
@@ -884,6 +944,15 @@ pub fn backup_check(b: &[u8]) -> String {
     json(&install::check_backup(b))
 }
 
+/// console#177: the old Ferrite data in an Install backup, decoded: `{layout, channels, zones, settings, contacts,
+/// why, notes, parts}` (`parts`: the codeplug's channels, settings and contacts JSON, each when found). `radio` is
+/// JSON `{firmware, callsign, ...}`.
+#[wasm_bindgen]
+pub fn recover_backup(b: &[u8], saved: &str, radio: &str) -> Result<String, JsError> {
+    let r = from_json(radio, "radio")?;
+    Ok(json(&ferrite_console_core::recover::recover(b, saved, r)))
+}
+
 /// An image check `{blocks, image_len, version, crc32, sha256, problems}` for `kind` "reader", "restorer" or "stock".
 #[wasm_bindgen]
 pub fn image_check(kind: &str, btf: &[u8]) -> String {
@@ -918,6 +987,38 @@ pub fn ssb_extract(btf: &[u8]) -> Option<Vec<u8>> {
 #[wasm_bindgen]
 pub fn ssb_describe(patch: &[u8]) -> String {
     json(&install::ssb_describe(patch))
+}
+
+/// INST-10.1: the stock image's window the backup reads for the patch, from the reader's `mdump`, checked line by
+/// line; None when it doesn't come whole (an older reader, a lost line).
+#[wasm_bindgen]
+pub fn parse_mdump_ssb(text: &str) -> Option<Vec<u8>> {
+    install::parse_mdump_range(text, install::SSB_MCU_ADDR, install::SSB_MCU_LEN)
+}
+
+/// INST-10.1: `{found, addr, records, sha256}` for that window ("known", "unknown" or "none"; never the bytes).
+#[wasm_bindgen]
+pub fn ssb_on_radio(window: &[u8]) -> String {
+    json(&install::ssb_on_radio(window, install::SSB_MCU_ADDR, &install::SSB_KNOWN))
+}
+
+/// INST-10.1: the known stock patch from that window, or nothing.
+#[wasm_bindgen]
+pub fn ssb_from_radio(window: &[u8]) -> Option<Vec<u8>> {
+    install::ssb_from_radio(window, install::SSB_MCU_ADDR, &install::SSB_KNOWN)
+}
+
+/// INST-10.2 (ferrite LINK-73): the `SSB_WRITE` payloads for `patch`, each led by its length (u8), or nothing when
+/// it isn't the known stock patch (the radio takes no other over the link).
+#[wasm_bindgen]
+pub fn ssb_write_plan(patch: &[u8]) -> Option<Vec<u8>> {
+    let plan = install::ssb_write_plan(patch, &install::SSB_KNOWN)?;
+    let mut out = Vec::new();
+    for p in plan {
+        out.push(p.len() as u8);
+        out.extend_from_slice(&p);
+    }
+    Some(out)
 }
 
 /// hwtest's binary dump, the host's side: see `install::Fdump`.
@@ -1365,9 +1466,22 @@ pub fn aprs_plan(settings: &[u8], base: &[u8], base_ex: &str, want: &[u8], want_
     Ok(json(&aprs_settings::plan(settings, base, &extras(base_ex)?, want, &extras(want_ex)?)))
 }
 
+/// LINK-21.1: as `settings_merge`, for the APRS record.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn aprs_merge(settings: &[u8], base: &[u8], base_ex: &str, edited: &[u8], edited_ex: &str, fresh: &[u8], fresh_ex: &str, whole: bool) -> Result<String, JsError> {
+    Ok(json(&aprs_settings::merge(settings, base, &extras(base_ex)?, edited, &extras(edited_ex)?, fresh, &extras(fresh_ex)?, whole)))
+}
+
 #[wasm_bindgen]
 pub fn aprs_record_len() -> u32 {
     aprs_settings::RECORD_LEN as u32
+}
+
+/// A record length this Console writes: its own, or an older radio's from before smart beacons and 70 cm.
+#[wasm_bindgen]
+pub fn aprs_length_ok(len: u32) -> bool {
+    aprs_settings::length_ok(len as usize)
 }
 
 #[wasm_bindgen]
@@ -1486,6 +1600,13 @@ pub fn sat_held(rec: &[u8]) -> Option<String> {
 pub fn sats_refresh(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
     let recs: Vec<Vec<u8>> = held.chunks(sats::RECORD_LEN).map(<[u8]>::to_vec).collect();
     sats::refresh(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
+}
+
+/// SAT-26: a satellite added in Console (JSON `sats::CustomIn`) as a row with its record (JSON), or what to fix.
+#[wasm_bindgen]
+pub fn sat_custom(input: &str) -> Result<String, JsError> {
+    let c: sats::CustomIn = serde_json::from_str(input).map_err(|e| JsError::new(&e.to_string()))?;
+    sats::custom(&c).map(|r| json(&r)).map_err(|e| JsError::new(&e))
 }
 
 /// The info record (LINK-64); `decl` in 0.1 degree east positive, 0x7FFF none.

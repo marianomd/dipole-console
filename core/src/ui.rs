@@ -337,3 +337,60 @@ mod tests {
         assert_eq!(parse_line("a b=-").str("b"), Some("-"));
     }
 }
+
+/// LINK-19.8: the colours the radio draws its screen in under `theme` (its `state` line's `theme=`, MENU 0 7 1), as
+/// RGB565 in the order of [`PALETTE`]'s names: the radio's own table (`ferrite_ui::theme`), so Live View's look-alike
+/// parts and a `t` line's `-` background match the radio, theme for theme. An unknown theme draws as dark. The
+/// Colour theme (DISP-18.2) draws in Xenon, its white: the radio's state line doesn't say which colour it uses.
+pub fn palette(theme: u8) -> Vec<u16> {
+    use ferrite_ui::gfx::*;
+    use ferrite_ui::theme;
+    let (was, was_colour) = (theme::get(), theme::color());
+    theme::set(if theme <= theme::COLOR { theme } else { theme::DARK });
+    theme::set_color(XENON);
+    let out = vec![
+        theme::map_bg(BG),
+        theme::map_bg(SURFACE),
+        theme::map(LINE),
+        theme::map(TEXT),
+        theme::map(SUB),
+        theme::map(DIM),
+        theme::map(BLUE),
+        theme::map(BLUE_FG),
+        theme::map(GREEN),
+        theme::map(AMBER),
+        theme::map(RED),
+        theme::map(VIOLET),
+    ];
+    theme::set(was);
+    theme::set_color(was_colour);
+    out
+}
+
+/// The Colour theme's white in `ferrite_ui::theme::COLORS` (Xenon), the colour Live View draws that theme in.
+const XENON: u8 = 6;
+
+/// The names of [`palette`]'s colours: Console's CSS colour variables (`--bg`, `--surface`, ...).
+pub const PALETTE: [&str; 12] = ["bg", "surface", "line", "text", "sub", "dim", "blue", "blue-fg", "green", "amber", "red", "violet"];
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    /// LINK-19.8: daylight's background is light and its text dark; dark's the other way round (the Discord report:
+    /// daylight text on Console's dark background was unreadable).
+    #[test]
+    fn daylight_and_dark_palettes_are_opposites() {
+        let lum = |c: u16| ((c >> 11) & 31) as u32 * 8 + ((c >> 5) & 63) as u32 * 4 + (c & 31) as u32 * 8;
+        let (dark, day) = (palette(0), palette(1));
+        assert!(lum(dark[0]) < lum(dark[3]), "dark: background darker than text");
+        assert!(lum(day[0]) > lum(day[3]), "daylight: background lighter than text");
+        assert_eq!(palette(255), dark, "an unknown theme draws as dark");
+        // DISP-18.2: the Colour theme in Xenon, white on black
+        assert_eq!(ferrite_ui::theme::COLORS[XENON as usize], (0xFF, 0xFF, 0xFF), "Xenon is the white");
+        let colour = palette(ferrite_ui::theme::COLOR);
+        assert_ne!(colour, dark, "the Colour theme isn't drawn as dark");
+        assert_eq!(colour[0], 0, "its ground is black");
+        assert_eq!(palette(0).len(), PALETTE.len());
+    }
+}

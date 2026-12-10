@@ -10,7 +10,7 @@ export const VERSION = 1;
 /** The most waypoints the radio keeps (GPS-10; 2,032 since layout 3, decision 333). */
 export const WAYPOINTS_MAX = 2032;
 /** The parts, in the order they are written; each is `<part>.json` in the zip. */
-export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole"] as const;
+export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "dipole", "pager"] as const;
 export type Part = (typeof PARTS)[number];
 
 /** What the radio said about itself when the file was saved (each only when known). Never its unique ID: codeplugs
@@ -56,10 +56,12 @@ export function readContacts(text: string): ContactsFile {
 }
 
 /** `<who>-<yyyymmdd-hhmm>.ferrite`: the callsign, else "radio". */
-export function codeplugName(who: string | undefined, d = new Date()): string {
+export function codeplugName(who: string | undefined, d = new Date(), part?: string): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const w = (who ?? "").replace(/[^A-Za-z0-9-]/g, "") || "radio";
-  return `${w}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.dipole`;
+  // A one-part backup says which part it holds (console#101: channels and settings backups had the same name).
+  const what = part ? `-${part.replace(/[^A-Za-z0-9-]/g, "")}` : "";
+  return `${w}${what}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.dipole`;
 }
 
 /** The radio's fingerprint: SHA-256 over its unique ID's bytes as INFO gives them (12), the first 8 hex digits. */

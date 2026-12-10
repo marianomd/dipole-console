@@ -97,27 +97,6 @@ pub fn pending_update(b: &[u8]) -> bool {
     matches!(b.get(UPDATE..UPDATE + 2), Some([0x5A, 0xA5]) | Some([0xA5, 0x5A]))
 }
 
-fn ferrite_header(b: &[u8], at: usize) -> Option<u16> {
-    let h = b.get(at..at + 20)?;
-    let mut body = [0u8; 16];
-    body.copy_from_slice(&h[..16]);
-    body[6..10].fill(0xFF);
-    let le = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
-    (le(0) == HEADER_MAGIC && le(16) == firmware::crc32(&body)).then(|| u16::from_le_bytes([h[4], h[5]]))
-}
-
-/// Upstream BACKUP-1.4 detection, kept separate from backup validity: Dipole backups remain usable.
-pub fn ferrite_storage(b: &[u8]) -> bool {
-    if ferrite_header(b, LAYOUT_HEADER.start as usize).is_some() || ferrite_header(b, V2_HEADER.start as usize).is_some() {
-        return true;
-    }
-    let (s, e) = (MIGRATE_MARK.start as usize, (MIGRATE_MARK.end as usize).min(b.len()));
-    (s..e).step_by(MARK_LEN).filter_map(|a| b.get(a..a + MARK_LEN)).take_while(|m| m.iter().any(|&x| x != 0xFF)).any(|m| {
-        let le = |i: usize| u32::from_le_bytes([m[i], m[i + 1], m[i + 2], m[i + 3]]);
-        le(0) == MARK_MAGIC && le(12) == firmware::crc32(&m[..12])
-    })
-}
-
 /// What makes a backup unusable for anything: its size, a blank calibration sector.
 fn shape_problems(b: &[u8]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -131,9 +110,40 @@ fn shape_problems(b: &[u8]) -> Vec<String> {
     problems
 }
 
-/// flash.py's `check_backup`, plus the regions' CRCs: 2, 4 or 8 MB, calibration not blank, no pending update.
+/// The layout version of a Ferrite header (ferrite-store's: magic "FRRT", version, 10 bytes the CRC takes as 0xFF,
+/// CRC-32 of the 16 bytes before) at `at`, or None.
+pub(crate) fn ferrite_header(b: &[u8], at: usize) -> Option<u16> {
+    let h = b.get(at..at + 20)?;
+    let mut body = [0u8; 16];
+    body.copy_from_slice(&h[..16]);
+    body[6..10].fill(0xFF); // the calibration's CRC (CAL-7), recorded after the header's own CRC
+    let le = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
+    (le(0) == HEADER_MAGIC && le(16) == firmware::crc32(&body)).then(|| u16::from_le_bytes([h[4], h[5]]))
+}
+
+/// BACKUP-1.4: the chip holds Ferrite's storage: its layout header (layout 3's place or layout 2's, magic and CRC
+/// good) or a migration mark (decision 339). Stock never writes either; Back to stock writes over both. A backup
+/// of such a chip is a backup of Ferrite, not of stock firmware.
+pub fn ferrite_storage(b: &[u8]) -> bool {
+    if ferrite_header(b, LAYOUT_HEADER.start as usize).is_some() || ferrite_header(b, V2_HEADER.start as usize).is_some() {
+        return true;
+    }
+    let (s, e) = (MIGRATE_MARK.start as usize, (MIGRATE_MARK.end as usize).min(b.len()));
+    (s..e).step_by(MARK_LEN).filter_map(|a| b.get(a..a + MARK_LEN)).take_while(|m| m.iter().any(|&x| x != 0xFF)).any(|m| {
+        let le = |i: usize| u32::from_le_bytes([m[i], m[i + 1], m[i + 2], m[i + 3]]);
+        le(0) == MARK_MAGIC && le(12) == firmware::crc32(&m[..12])
+    })
+}
+
+/// flash.py's `check_backup`, plus the regions' CRCs: 2, 4 or 8 MB, calibration not blank, no pending update, and
+/// not a chip already set up by Ferrite (BACKUP-1.4).
 pub fn check_backup(b: &[u8]) -> BackupCheck {
     let mut problems = shape_problems(b);
+    if ferrite_storage(b) {
+        problems.push(
+            "this is a backup of a radio running Ferrite (Ferrite's storage is on its chip), not of stock firmware: it can't bring stock back. Keep the backup taken before Ferrite was first installed".into(),
+        );
+    }
     let pending = pending_update(b);
     if pending {
         problems.push(
@@ -178,13 +188,14 @@ pub fn parse_flash(line: &str) -> Option<(String, String, u32)> {
     let (vendor, rest) = rest.split_once(", ")?;
     let kb: u32 = rest.split(' ').next()?.parse().ok()?;
     rest.split(' ').nth(1).filter(|u| u.starts_with("KB"))?;
-    (id.chars().all(|c| c.is_ascii_hexdigit()) && kb > 0).then(|| (id.to_string(), vendor.to_string(), kb * 1024))
+    let bytes = kb.checked_mul(1024)?;
+    (id.chars().all(|c| c.is_ascii_hexdigit()) && kb > 0).then(|| (id.to_string(), vendor.to_string(), bytes))
 }
 
 /// `sys`: "... uid 0123ABCD4567EF0189ABCDEF" -> the MCU's three ID words, lowest first.
 pub fn parse_uid(line: &str) -> Option<[u32; 3]> {
     let rest = &line[line.find(" uid ")? + 5..];
-    let h = rest.get(..24)?;
+    let h = rest.get(..24).filter(|h| h.is_ascii())?;
     let w = |i: usize| u32::from_str_radix(&h[8 * i..8 * i + 8], 16).ok();
     Some([w(0)?, w(1)?, w(2)?])
 }
@@ -210,11 +221,13 @@ fn uid_grouped(key: &str) -> String {
     (0..4).map(|i| &key[5 * i..5 * i + 5]).collect::<Vec<_>>().join(" ")
 }
 
-/// The backup's file name: `rt950pro-backup-<ID>-<YYYYMMDD>.bin`, the ID's 20 digits (decision 263).
-/// With a stock marker read at backup time, its word follows (`...-20261101-UV85.bin`: the 4 bytes as read).
-pub fn backup_name(uid: &str, date: &str, marker: Option<&[u8]>) -> String {
+/// The backup's file name: `rt950pro-backup-<ID>-<stamp>.bin`, the ID's 20 digits (decision 263); the stamp is
+/// the local date and time, `YYYYMMDD-HHMMSS` (BACKUP-1.5: a second backup the same day never takes the first one's
+/// name, so it can't replace it). With a stock marker read at backup time, its word follows
+/// (`...-20261101-143005-UV85.bin`: the 4 bytes as read).
+pub fn backup_name(uid: &str, stamp: &str, marker: Option<&[u8]>) -> String {
     let word = marker.and_then(marker_word).map(|w| format!("-{w}")).unwrap_or_default();
-    format!("rt950pro-backup-{}-{date}{word}.bin", uid_key(uid).unwrap_or_else(|| "unknown-id".into()))
+    format!("rt950pro-backup-{}-{stamp}{word}.bin", uid_key(uid).unwrap_or_else(|| "unknown-id".into()))
 }
 
 // ---- stock's marker sector (BACKUP-12, ferrite decision 338) ----
@@ -242,7 +255,7 @@ pub fn marker_word(m: &[u8]) -> Option<String> {
 /// holds no such line or its sum is wrong (an older reader answers `?  (help)`).
 pub fn parse_mdump(text: &str) -> Option<Vec<u8>> {
     let rest = &text[text.find("80F0000:")? + 8..];
-    let hexs = rest.get(..2 * MARKER_LEN)?;
+    let hexs = rest.get(..2 * MARKER_LEN).filter(|h| h.is_ascii())?;
     let b: Vec<u8> =
         (0..MARKER_LEN).map(|i| u8::from_str_radix(&hexs[2 * i..2 * i + 2], 16).ok()).collect::<Option<_>>()?;
     let sum = u8::from_str_radix(rest.get(2 * MARKER_LEN..)?.strip_prefix('*')?.get(..2)?, 16).ok()?;
@@ -303,7 +316,7 @@ pub fn parse_mdump_range(text: &str, addr: u32, len: usize) -> Option<Vec<u8>> {
         let Some((a, rest)) = line.trim().split_once(':') else { continue };
         let Ok(at) = u32::from_str_radix(a, 16) else { continue };
         let Some((hexs, sum)) = rest.split_once('*') else { continue };
-        if at != addr + out.len() as u32 || hexs.len() % 2 != 0 {
+        if at != addr + out.len() as u32 || hexs.len() % 2 != 0 || !hexs.is_ascii() {
             return None;
         }
         let b: Vec<u8> = (0..hexs.len() / 2).map(|i| u8::from_str_radix(&hexs[2 * i..2 * i + 2], 16).ok()).collect::<Option<_>>()?;
@@ -344,7 +357,7 @@ pub fn parse_flashcrc(line: &str) -> Option<(u32, u32)> {
     let rest = &line[line.find("flash crc32 ")? + 12..];
     let crc = u32::from_str_radix(rest.get(..8)?, 16).ok()?;
     let kb: u32 = rest.get(8..)?.strip_prefix(" over ")?.split(' ').next()?.parse().ok()?;
-    Some((crc, kb * 1024))
+    Some((crc, kb.checked_mul(1024)?))
 }
 
 // ---- fdump: hwtest's binary dump (src/core/fdump.h; fdump_proto.py), and fdumpz (BACKUP-9.6) ----
@@ -570,7 +583,7 @@ impl Fdump {
                     continue;
                 }
                 let want = FD_ZCHUNK.min(self.len as usize - self.data.len());
-                let chunk = match (payload.first(), payload.len() - 1) {
+                let chunk = match (payload.first(), payload.len().saturating_sub(1)) {
                     (Some(&Z_ERASED), 0) => Some(vec![0xFF; want]),
                     (Some(&Z_RAW), k) if k == want => Some(payload[1..].to_vec()),
                     (Some(&Z_DEFLATE), k) if k > 0 => {
@@ -782,6 +795,78 @@ pub fn ssb_describe(patch: &[u8]) -> SsbFound {
         sha256: hex(&sha),
         known: sha == ferrite_core::ssb::KNOWN_SHA256,
     }
+}
+
+// ---- the SSB patch from the radio itself (INST-10.1, console#41) ----
+
+/// INST-10.1: the part of stock's image in MCU flash the install's backup reads for the patch, with the reader's
+/// `mdump` (read only, about 20 s). Stock V0.21-V0.30 keep the patch between 0x0802B8A0 (V0.27) and 0x08032324
+/// (V0.30's end); the window leaves about 30 KB either side for a version that moves it. The reader itself (about
+/// 37 KB from 0x08003000) ends far below it: the bootloader erases only the pages it writes.
+pub const SSB_MCU_ADDR: u32 = 0x0802_4000;
+pub const SSB_MCU_LEN: usize = 0x1_8000;
+/// The patches taken from the radio: the known stock one's SHA-256 (stock V0.18-V0.30 all carry it).
+pub const SSB_KNOWN: [[u8; 32]; 1] = [ferrite_core::ssb::KNOWN_SHA256];
+/// The reader's command for that window.
+pub const MDUMP_SSB: &str = "mdump 0x08024000 98304\r";
+
+/// What the backup's look for the patch in MCU flash found (INST-10.1). Never the patch's bytes: only where, how
+/// long and its hash.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SsbOnRadio {
+    /// "known" (taken), "unknown" (a run of patch records whose hash isn't stock's: not taken) or "none".
+    pub found: &'static str,
+    /// The run's MCU address (0 when none).
+    pub addr: u32,
+    pub records: usize,
+    pub sha256: String,
+}
+
+/// The record run in the window read from `base`, as [`ssb_extract`] finds it in a `.BTF`, and its MCU address.
+fn ssb_in_window(window: &[u8], base: u32) -> Option<(u32, &[u8])> {
+    let (off, n) = ssb_find(window);
+    (n >= MIN_RECORDS).then(|| (base + off as u32, &window[off..off + n * REC]))
+}
+
+/// INST-10.1: what the window read from `base` holds; `known` the hashes taken (the known stock patch's).
+pub fn ssb_on_radio(window: &[u8], base: u32, known: &[[u8; 32]]) -> SsbOnRadio {
+    match ssb_in_window(window, base) {
+        None => SsbOnRadio { found: "none", addr: 0, records: 0, sha256: String::new() },
+        Some((addr, p)) => {
+            let sha = sha256(p);
+            let found = if known.contains(&sha) { "known" } else { "unknown" };
+            SsbOnRadio { found, addr, records: p.len() / REC, sha256: hex(&sha) }
+        }
+    }
+}
+
+/// INST-10.1: the patch from the window read from `base`, only when its SHA-256 is one of `known`; else None (no
+/// run, or one that isn't stock's patch: a cut read, or something else that looks like records).
+pub fn ssb_from_radio(window: &[u8], base: u32, known: &[[u8; 32]]) -> Option<Vec<u8>> {
+    let (_, p) = ssb_in_window(window, base)?;
+    known.contains(&sha256(p)).then(|| p.to_vec())
+}
+
+// ---- the SSB patch into a radio already on Ferrite (INST-10.2, ferrite LINK-73) ----
+
+/// INST-10.2: the `SSB_WRITE` payloads that send `patch` (ferrite LINK-73): `BEGIN` with its length and SHA-256,
+/// `PROGRAM` pieces of 64 bytes, `FINISH`. None for bytes the radio won't store: not whole patch records, too long
+/// or short, or a hash not in `known` (the radio refuses an unknown one over the link).
+pub fn ssb_write_plan(patch: &[u8], known: &[[u8; 32]]) -> Option<Vec<Vec<u8>>> {
+    use ferrite_core::link::ssb;
+    let sha = sha256(patch);
+    let len = u32::try_from(patch.len()).ok()?;
+    if !ferrite_core::ssb::len_valid(len) || !ferrite_core::ssb::records_ok(patch) || !known.contains(&sha) {
+        return None;
+    }
+    let mut out = vec![ssb::begin(len, &sha).to_vec()];
+    for (k, piece) in patch.chunks(ssb::PROGRAM_MAX).enumerate() {
+        let mut b = vec![0u8; 3 + piece.len()];
+        ssb::program((k * ssb::PROGRAM_MAX) as u16, piece, &mut b);
+        out.push(b);
+    }
+    out.push(vec![ssb::FINISH]);
+    Some(out)
 }
 
 /// The image with the patch appended at the next 1 KB boundary after its last non-0xFF byte (INST-11), and where:
@@ -1022,7 +1107,7 @@ mod tests {
         let mut custom = b.clone();
         custom[..20].copy_from_slice(&ferrite_store::store::header_bytes());
         let checked = check_backup(&custom);
-        assert!(checked.custom_storage && checked.problems.is_empty(), "custom backups remain valid");
+        assert!(checked.custom_storage && checked.problems.iter().any(|p| p.contains("radio running Ferrite")), "custom backups are identified for recovery, never accepted as stock");
         custom[6..10].copy_from_slice(&0x1234_5678u32.to_le_bytes());
         assert!(check_backup(&custom).custom_storage, "a later calibration CRC keeps the header valid");
         custom[16] ^= 1;
@@ -1037,6 +1122,42 @@ mod tests {
         assert!(check_backup(&b[..3 << 20]).problems[0].contains("2, 4 or 8 MB"));
     }
 
+    /// BACKUP-1.4: a chip Ferrite has set up (its layout header at layout 3's or layout 2's place, as ferrite-store
+    /// writes it, the calibration's CRC recorded or not; or a migration mark) isn't a stock backup. A stock chip, or
+    /// one Back to stock wrote over, is; magic without a good CRC is stock's data.
+    #[test]
+    fn a_backup_of_ferrite_is_refused() {
+        use ferrite_store::store::{header_bytes, mark_bytes};
+        let stock = backup();
+        assert!(!ferrite_storage(&stock));
+        let ferrite_said = |b: &[u8]| check_backup(b).problems.iter().any(|p| p.contains("backup of a radio running Ferrite"));
+        assert!(!ferrite_said(&stock));
+
+        let mut f = stock.clone();
+        f[..20].copy_from_slice(&header_bytes());
+        assert!(ferrite_storage(&f) && ferrite_said(&f));
+        f[6..10].copy_from_slice(&0x1234_5678u32.to_le_bytes()); // CAL-7: the calibration's CRC recorded later
+        assert!(ferrite_storage(&f), "the recorded calibration CRC keeps the header valid");
+
+        let mut v2 = stock.clone();
+        v2[V2_HEADER.start as usize..V2_HEADER.start as usize + 20].copy_from_slice(&header_bytes());
+        assert!(ferrite_storage(&v2), "layout 2's header");
+
+        let mut moving = stock.clone();
+        let m = MIGRATE_MARK.start as usize;
+        moving[m..m + MARK_LEN].fill(0); // a stamped mark first
+        moving[m + MARK_LEN..m + 2 * MARK_LEN].copy_from_slice(&mark_bytes(2));
+        moving[m + 2 * MARK_LEN..m + 4 * MARK_LEN].fill(0xFF);
+        assert!(ferrite_storage(&moving), "a move not stamped yet");
+
+        let mut junk = stock.clone();
+        junk[..20].copy_from_slice(&header_bytes());
+        junk[16] ^= 1;
+        junk[MIGRATE_MARK.start as usize..MIGRATE_MARK.start as usize + 4].copy_from_slice(&MARK_MAGIC.to_le_bytes());
+        assert!(!ferrite_storage(&junk), "the magic alone, CRC wrong: stock's data");
+        assert!(!ferrite_storage(&[]) && !ferrite_storage(&f[..10]), "short files don't panic");
+    }
+
     #[test]
     fn console_lines() {
         assert_eq!(
@@ -1049,6 +1170,11 @@ mod tests {
         assert_eq!(uid_text([0x3F2A_91C0, 0x7D44_0123, 0x89AB_CDEF]).len(), 23);
         assert_eq!(parse_flashcrc("flash crc32 1A2B3C4D over 4096 KB, 52 s"), Some((0x1A2B_3C4D, 4 << 20)));
         assert_eq!(parse_flashcrc("flash crc32 nope"), None);
+        // Cable noise in a line, sizes past u32 (found by fuzz::outside::reader_lines: a slice inside a character
+        // panicked, a release build too; KB * 1024 overflowed): not a line, never a panic.
+        assert_eq!(parse_uid("sys uid 00123ABCD457EF\u{fffd}0189ABADEF"), None);
+        assert_eq!(parse_flash("flash id 5E4016 (Zbit, 4194304 KB)"), None);
+        assert_eq!(parse_flashcrc("flash crc32 1A2B3C4D over 4194304 KB, 52 s"), None);
     }
 
     /// fdump_proto.py's vectors: the header and a block's CRC (tests/host/test_fdump.c checks the same on the C side).
@@ -1211,6 +1337,10 @@ mod tests {
         let mut fd2 = Fdump::new_z(0, 100);
         fd2.feed(b"FDOK");
         assert!(fd2.feed(&fd_frame(b'Z', 0, &[Z_RAW, 1, 2])).error.unwrap().contains("doesn't decode"));
+        // An empty chunk (found by fuzz::outside::fdump_stream: `payload.len() - 1` underflowed): doesn't decode.
+        let mut fd3 = Fdump::new_z(0, 100);
+        fd3.feed(b"FDOK");
+        assert!(fd3.feed(&fd_frame(b'Z', 0, &[])).error.unwrap().contains("doesn't decode"));
         assert!(fd2.feed(&fd_frame(b'B', 0, &[1; 100])).nak, "fdump's frames aren't fdumpz's");
         // The run again to the end: the inflated chunk ACKed, then the end frame's CRC over the decoded data.
         let mut fd = Fdump::new_z(0x1000, len as u32);
@@ -1291,6 +1421,109 @@ mod tests {
         assert_eq!(addr, Some(APP_BASE + at as u32));
         assert_eq!(unpack(u.data()).unwrap().0[..bundled.len()], bundled[..]);
         assert!(ssb_extract(&pack(&image(50_000, b"x")), true).is_none(), "no patch in it");
+    }
+
+    /// A fake stock code window (random bytes, which never hold a 500-record run) with a synthetic patch-record run
+    /// (no Radtel bytes) at `at`, or none; and the patch.
+    fn fake_mcu(at: Option<usize>, seed: u64) -> (Vec<u8>, Vec<u8>) {
+        let mut s = seed;
+        let mut w: Vec<u8> = (0..SSB_MCU_LEN).map(|_| rng(&mut s)).collect();
+        let mut patch = Vec::new();
+        for r in 0..1979 {
+            patch.push(if r % 64 == 0 { 0x15 } else { 0x16 });
+            for _ in 0..7 {
+                patch.push(rng(&mut s));
+            }
+        }
+        if let Some(at) = at {
+            w[at..at + patch.len()].copy_from_slice(&patch);
+            // Its neighbours in its phase aren't records (as in stock: the run is the patch, no more).
+            if at >= REC {
+                w[at - REC] = 0;
+            }
+            if let Some(b) = w.get_mut(at + patch.len()) {
+                *b = 0;
+            }
+        }
+        (w, patch)
+    }
+
+    /// The reader's `mdump` answer for bytes read from `addr`: 32 a line, `ADDR:` hex `*` sum, then `dump: end`.
+    fn mdump_text(addr: u32, b: &[u8]) -> String {
+        let mut t = format!("mdump 0x{addr:08X} {}\r\n", b.len());
+        for (i, c) in b.chunks(32).enumerate() {
+            let hx: String = c.iter().map(|x| format!("{x:02X}")).collect();
+            t += &format!("{:X}:{hx}*{:02X}\r\n", addr as usize + 32 * i, c.iter().fold(0u8, |a, &x| a.wrapping_add(x)));
+        }
+        t + "dump: end\r\n> "
+    }
+
+    /// INST-10.2 (ferrite LINK-73): a patch Ferrite knows goes as `BEGIN`, 64-byte `PROGRAM` pieces in order whose
+    /// bytes are the patch, and `FINISH`; every piece passes the radio's own check. An unknown hash, a length that
+    /// isn't whole records, or bytes that aren't patch records give no plan.
+    #[test]
+    fn ssb_write_plan_sends_a_known_patch_in_pieces() {
+        use ferrite_core::link::ssb;
+        let (_, patch) = fake_mcu(Some(0), 11);
+        let patch = &patch[..1979 * REC];
+        let sha = sha256(patch);
+        let plan = ssb_write_plan(patch, &[sha]).expect("a known patch");
+        assert_eq!(plan.len(), 1 + 1979 * REC / 64 + 1 + 1);
+        assert_eq!(plan[0], ssb::begin(patch.len() as u32, &sha));
+        assert_eq!(plan.last().unwrap(), &vec![ssb::FINISH]);
+        let mut back = Vec::new();
+        for p in &plan[1..plan.len() - 1] {
+            let off = u16::from_le_bytes([p[1], p[2]]) as usize;
+            assert_eq!((p[0], off), (ssb::PROGRAM, back.len()));
+            assert!(ssb::piece_ok(off as u32, &p[3..], patch.len() as u32));
+            back.extend_from_slice(&p[3..]);
+        }
+        assert_eq!(back, patch);
+        assert_eq!(ssb_write_plan(patch, &[ferrite_core::ssb::KNOWN_SHA256]), None, "a hash the radio doesn't know");
+        assert_eq!(ssb_write_plan(&patch[..patch.len() - 4], &[sha256(&patch[..patch.len() - 4])]), None);
+        assert_eq!(ssb_write_plan(&[0u8; 8000], &[sha256(&[0u8; 8000])]), None, "not patch records");
+    }
+
+    /// INST-10.1: the patch found in the MCU window read with `mdump`, wherever it sits (any byte offset, both
+    /// ends), taken only with a known hash; none, or an unknown or cut run, isn't taken.
+    #[test]
+    fn ssb_found_on_the_radio_only_with_a_known_hash() {
+        assert_eq!(MDUMP_SSB, format!("mdump 0x{SSB_MCU_ADDR:08X} {SSB_MCU_LEN}\r"));
+        let plen = 1979 * REC;
+        for (i, at) in [0usize, 1, 0x7AC4, 0xA64C + 3, SSB_MCU_LEN - plen].into_iter().enumerate() {
+            let (w, patch) = fake_mcu(Some(at), 7 + i as u64);
+            let known = [sha256(&patch)];
+            let text = mdump_text(SSB_MCU_ADDR, &w);
+            let read = parse_mdump_range(&text, SSB_MCU_ADDR, SSB_MCU_LEN).expect("the window reads whole");
+            assert_eq!(ssb_from_radio(&read, SSB_MCU_ADDR, &known).as_deref(), Some(&patch[..]), "at {at:#x}");
+            let f = ssb_on_radio(&read, SSB_MCU_ADDR, &known);
+            assert_eq!((f.found, f.addr, f.records), ("known", SSB_MCU_ADDR + at as u32, 1979));
+            assert_eq!(f.sha256, hex(&known[0]));
+            // The same run with a hash Ferrite doesn't know (here the real one's list): seen, not taken.
+            assert_eq!(ssb_from_radio(&read, SSB_MCU_ADDR, &[ferrite_core::ssb::KNOWN_SHA256]), None);
+            assert_eq!(ssb_on_radio(&read, SSB_MCU_ADDR, &[ferrite_core::ssb::KNOWN_SHA256]).found, "unknown");
+        }
+        // None in the window (a alternate firmware image, another stock layout).
+        let (w, patch) = fake_mcu(None, 3);
+        let known = [sha256(&patch)];
+        assert_eq!(ssb_from_radio(&w, SSB_MCU_ADDR, &known), None);
+        assert_eq!(ssb_on_radio(&w, SSB_MCU_ADDR, &known), SsbOnRadio { found: "none", addr: 0, records: 0, sha256: String::new() });
+        // Cut by the window's end: a shorter run, whose hash isn't the patch's.
+        let (mut w, patch) = fake_mcu(None, 4);
+        let cut = SSB_MCU_LEN - plen / 2;
+        w[cut..].copy_from_slice(&patch[..SSB_MCU_LEN - cut]);
+        let known = [sha256(&patch)];
+        assert_eq!(ssb_from_radio(&w, SSB_MCU_ADDR, &known), None);
+        assert_eq!(ssb_on_radio(&w, SSB_MCU_ADDR, &known).found, "unknown");
+        // One record spoiled: not the patch.
+        let (mut w, patch) = fake_mcu(Some(0x100), 5);
+        w[0x100 + 8 * 900 + 3] ^= 1;
+        assert_eq!(ssb_from_radio(&w, SSB_MCU_ADDR, &[sha256(&patch)]), None);
+        // A read with a line lost or spoiled gives no window at all (the backup goes on without the patch).
+        let text = mdump_text(SSB_MCU_ADDR, &fake_mcu(Some(0x100), 6).0);
+        let gap: String = text.lines().filter(|l| !l.starts_with("8025000:")).collect::<Vec<_>>().join("\n");
+        assert_eq!(parse_mdump_range(&gap, SSB_MCU_ADDR, SSB_MCU_LEN), None);
+        assert_eq!(parse_mdump_range("?  (help)\r\n", SSB_MCU_ADDR, SSB_MCU_LEN), None, "a reader without mdump");
     }
 
     /// Writes tests/fixtures/ssb-synthetic.bin (`cargo test -- --ignored write_ssb_fixture`); ssbpatch.py then gives
@@ -1467,6 +1700,21 @@ mod tests {
         assert_eq!(uid_key(&uid_text([0x3F2A_91C0, 0x7D44_0123, 0x89AB_CDEF])).map(|k| k.len()), Some(20));
     }
 
+    /// BACKUP-1.5: two backups the same day get two names (the time is in them), and the ID and the marker still
+    /// read back from a stamped name.
+    #[test]
+    fn same_day_backups_get_their_own_names() {
+        let mut uv = vec![0xFF; 16];
+        uv[..4].copy_from_slice(b"UV85");
+        let a = backup_name(HERE, "20261124-091502", Some(&uv));
+        let b = backup_name(HERE, "20261124-143011", Some(&uv));
+        assert_eq!(a, "rt950pro-backup-N0EQ80R081H4T84MXM3G-20261124-091502-UV85.bin");
+        assert_ne!(a, b);
+        assert_eq!(name_uid(&b).as_deref(), Some(HERE));
+        assert_eq!(name_marker(&b), Some(uv));
+        assert_eq!(name_marker(&backup_name(HERE, "20261124-143011", None)), None, "the time isn't a marker word");
+    }
+
     /// BACKUP-12, BACKUP-12.1: the reader's `mdump` line read (its sum checked), the stock word in the backup's name
     /// and back from it (either byte order; anything else isn't carried).
     #[test]
@@ -1477,6 +1725,10 @@ mod tests {
         assert_eq!(parse_mdump(line).as_deref(), Some(&uv[..]));
         assert_eq!(parse_mdump(&line.replace("*0C", "*0D")), None, "a wrong sum");
         assert_eq!(parse_mdump("?  (help)\r\n"), None, "an older reader");
+        // Noise on the cable read as text (found by fuzz::outside::reader_lines: a slice inside a character
+        // panicked, in a release build too): no marker, no panic.
+        assert_eq!(parse_mdump("80F0000:5\u{fffd}563835FFFFFFFFFFFFFFFFFFFFFF*0C"), None);
+        assert_eq!(parse_mdump_range("80F0000:5\u{fffd}55*0C", 0x080F_0000, 2), None);
         let blank = parse_mdump("80F0000:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF*F0").unwrap();
         assert_eq!(blank, vec![0xFF; 16]);
         assert_eq!(marker_word(&blank), None);

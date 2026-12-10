@@ -17,6 +17,7 @@ use crate::settings::{
     self, classify, leaves, parse_path, path_name, path_text, settings_of, term_cmds, term_item, term_items, term_set,
     with_call, Extras, Item, Kind, Scratch, NOT_A_VALUE, RADIO_ONLY,
 };
+use ferrite_app::aprs::{AprsCfg, SB_LIMITS, SB_N, SB_PRESETS};
 use ferrite_app::settings::Settings;
 use ferrite_core::link::{msg, what};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,11 @@ use std::collections::BTreeMap;
 
 /// The record's length (LINK-43), ferrite's own (25 since FX.25, decision 237).
 pub const RECORD_LEN: usize = ferrite_app::link::APRS_REC;
+/// The record before the frequency's top byte and SmartBeaconing (APRS-15.4, APRS-24.2; Ferrite 0.9.11 and older):
+/// still read, changed and written at its own length, without the bytes that radio doesn't take.
+pub const OLDER_LEN: usize = ferrite_app::link::APRS_F_HI_AT;
+/// Where the record's SmartBeaconing preset is (APRS-24.2), the seven values after it.
+const SB_AT: usize = OLDER_LEN + 1;
 /// The backup file's format name.
 pub const BACKUP_FORMAT: &str = "ferrite-console-aprs";
 
@@ -61,6 +67,9 @@ fn probes() -> [Vec<u8>; 2] {
     b[ferrite_app::link::APRS_REPLY_AT] = 1; // auto reply on (APRS-57, 0.8.2)
     b[ferrite_app::link::APRS_TEXT_AT] = 3; // the beacon text every 8th beacon (APRS-50.1, 0.8.5)
     b[ferrite_app::link::APRS_RETRIES_AT] = ferrite_app::aprs::RETRIES_DEFAULT;
+    a[SB_AT + 1..].copy_from_slice(&SB_PRESETS[0]); // Walking (APRS-24.2: zeros aren't values)
+    b[SB_AT] = 2; // Driving
+    b[SB_AT + 1..].copy_from_slice(&SB_PRESETS[2]);
     [a, b]
 }
 
@@ -131,9 +140,65 @@ fn settings_or_default(settings_rec: &[u8]) -> Settings {
     }
 }
 
+/// A record this Console writes: ferrite's own, or the one before smart beacons and 70 cm ([`OLDER_LEN`]).
+pub fn length_ok(len: usize) -> bool {
+    len == RECORD_LEN || len == OLDER_LEN
+}
+
+/// What the older record ([`OLDER_LEN`]) reads as on a radio that has the rest: the 16-bit frequency, Walking.
+fn older_tail() -> [u8; RECORD_LEN - OLDER_LEN] {
+    let mut t = [0u8; RECORD_LEN - OLDER_LEN];
+    t[SB_AT + 1 - OLDER_LEN..].copy_from_slice(&SB_PRESETS[0]);
+    t
+}
+
+/// The record at ferrite's length: an older one with [`older_tail`] after it.
+fn whole(rec: &[u8]) -> Vec<u8> {
+    let mut r = rec.to_vec();
+    if r.len() == OLDER_LEN {
+        r.extend_from_slice(&older_tail());
+    }
+    r
+}
+
+/// What an older radio needs before it takes this.
+const NEEDS: &str = "Smart beacon presets and APRS on 70 cm need newer radio firmware";
+
+/// A whole record put back to `len` bytes, the radio's length: an older radio's without the bytes it doesn't take,
+/// refused when they hold more than it reads anyway (the frequency's top byte, a preset other than Walking: the
+/// Custom values a Walking record keeps aren't used by it).
+pub fn fit(rec: &[u8], len: usize) -> Result<Vec<u8>, String> {
+    match (rec.len(), len) {
+        (a, b) if a == b => Ok(rec.to_vec()),
+        (RECORD_LEN, OLDER_LEN) if rec[OLDER_LEN] == 0 && rec[SB_AT] == 0 => Ok(rec[..OLDER_LEN].to_vec()),
+        (RECORD_LEN, OLDER_LEN) => Err(format!("{NEEDS}: update the radio (Firmware \u{203a} Update) first")),
+        (OLDER_LEN, RECORD_LEN) => Ok(whole(rec)),
+        (a, b) => Err(format!("the APRS record is {a} bytes here, {b} on the radio")),
+    }
+}
+
 /// The APRS record and the terminal-backed values (`ex`) as MENU 0 5 shows them, the radio's settings record
-/// (`settings_rec`, may be empty) beside them.
+/// (`settings_rec`, may be empty) beside them. An older radio's record ([`OLDER_LEN`]) shows Smart beacon read only
+/// and without its values.
 pub fn view(settings_rec: &[u8], rec: &[u8], ex: &Extras) -> View {
+    if rec.len() != OLDER_LEN {
+        return view_of(settings_rec, rec, ex);
+    }
+    let mut v = view_of(settings_rec, &whole(rec), ex);
+    v.items.retain(|i| !i.id.starts_with("sb."));
+    for i in v.items.iter_mut().filter(|i| i.id == SB_PRESET) {
+        i.kind = Kind::Readonly;
+        i.choices.clear();
+        i.note = format!("{NEEDS}.");
+    }
+    v.notes.push(format!("This radio's firmware is older than this Console: {NEEDS}."));
+    v
+}
+
+/// Smart beacon's preset row (APRS-24.2).
+const SB_PRESET: &str = "0 5 6 6";
+
+fn view_of(settings_rec: &[u8], rec: &[u8], ex: &Extras) -> View {
     let s = settings_or_default(settings_rec);
     let term = term_items();
     let elsewhere = elsewhere();
@@ -188,6 +253,10 @@ pub fn view(settings_rec: &[u8], rec: &[u8], ex: &Extras) -> View {
         }
         if rec.len() == RECORD_LEN {
             items.extend(reply_items(rec));
+            items.push(retries_item(rec));
+            // APRS-24.2: Smart beacon's values under its preset row, as the radio's page has them
+            let at = items.iter().position(|i| i.id == SB_PRESET).map_or(items.len(), |i| i + 1);
+            items.splice(at..at, sb_items(rec, s.units));
         }
         sc.aprs = None;
         sc.term = None;
@@ -225,6 +294,154 @@ fn reply_items(rec: &[u8]) -> Vec<Item> {
         item("reply.delay", "Delay", "How long after a message the reply goes.", REPLY_DELAY_NAMES[delay].into(), delay != 0, Kind::Pick, REPLY_DELAY_NAMES.iter().map(|n| n.to_string()).collect(), ""),
         item("reply.text", "Message", "What is sent, once per station in 30 minutes. None is sent without one.", reply.clone(), !reply.is_empty(), Kind::Text, Vec::new(), "up to 45 characters"),
     ]
+}
+
+/// APRS-13.6: message retries, from the record's end (0.9.6). On the radio it's in the Messages options (hold MENU
+/// in 0 5 2), not MENU 0 5, so its id isn't a menu number: `retries`.
+pub const RETRY_NAMES: [&str; 5] = ["Off", "1", "2", "3", "4"];
+
+fn retries_item(rec: &[u8]) -> Item {
+    let n = (rec[ferrite_app::link::APRS_RETRIES_AT] as usize).min(RETRY_NAMES.len() - 1);
+    Item {
+        id: "retries".into(),
+        path: "0 5 2".into(),
+        name: "Message retries".into(),
+        sub: "Messages".into(),
+        help: "Tries after the first while no ack comes. Off sends each message once (a receive-only iGate never acks).".into(),
+        value: RETRY_NAMES[n].into(),
+        changed: n != ferrite_app::aprs::RETRIES_DEFAULT as usize,
+        kind: Kind::Pick,
+        choices: RETRY_NAMES.iter().map(|n| n.to_string()).collect(),
+        hint: String::new(),
+        note: String::new(),
+    }
+}
+
+/// APRS-24.2: Smart beacon's page (MENU 0 5 6 6): the seven SmartBeaconing values, in [`SB_LIMITS`]' order. Their
+/// ids aren't menu numbers.
+pub const SB_IDS: [&str; SB_N] = ["sb.slow_speed", "sb.slow_rate", "sb.fast_speed", "sb.fast_rate", "sb.angle", "sb.slope", "sb.time"];
+const SB_NAMES: [&str; SB_N] = ["Slow speed", "Slow rate", "Fast speed", "Fast rate", "Turn angle", "Turn slope", "Turn time"];
+const SB_HELP: [&str; SB_N] = [
+    "At or under this speed, a beacon every slow rate.",
+    "How often a beacon goes while slow (and without a fix).",
+    "At or over this speed, a beacon every fast rate; between the two speeds, more often the faster you go.",
+    "How often a beacon goes at the fast speed and over.",
+    "The least change of heading that counts as a turn (more at low speeds: the slope).",
+    "Added to the turn angle, divided by the speed: a slow turn must be sharper to count.",
+    "The least time between two beacons for turns.",
+];
+
+/// A rate in seconds as the radio shows it: "3 min", "90 s".
+fn rate(s: u32) -> String {
+    if s.is_multiple_of(60) {
+        format!("{} min", s / 60)
+    } else {
+        format!("{s} s")
+    }
+}
+
+/// Value `i` (in its stored units) as the radio's Smart beacon page shows it, speeds in 0 6 4's units.
+pub fn sb_text(i: usize, x: u8, units: u8) -> String {
+    let x = x as u32;
+    match i {
+        0 | 2 => match units {
+            1 => format!("{} mph", (x * 621 + 500) / 1000),
+            2 => format!("{} kn", (x * 540 + 500) / 1000),
+            _ => format!("{x} km/h"),
+        },
+        1 => rate(x * 60),
+        3 => rate(x * 10),
+        4 => format!("{x}\u{b0}"),
+        5 => format!("{}", x * 5),
+        _ => format!("{x} s"),
+    }
+}
+
+/// Every value `i` takes, by its step (APRS-24.2's limits), each with its text; a text two values share (a
+/// speed in mph) once, for the first.
+fn sb_choices(i: usize, units: u8) -> Vec<(u8, String)> {
+    let (lo, hi, step) = SB_LIMITS[i];
+    let mut out: Vec<(u8, String)> = Vec::new();
+    for x in (lo..=hi).step_by(step as usize) {
+        let t = sb_text(i, x, units);
+        if !out.iter().any(|c| c.1 == t) {
+            out.push((x, t));
+        }
+    }
+    out
+}
+
+/// The record's SmartBeaconing as ferrite keeps it.
+fn sb_cfg(rec: &[u8]) -> AprsCfg {
+    let mut c = AprsCfg { sb_preset: rec[SB_AT], ..AprsCfg::DEFAULT };
+    if AprsCfg::sb_ok(&rec[SB_AT + 1..SB_AT + 1 + SB_N]) {
+        c.sb.copy_from_slice(&rec[SB_AT + 1..SB_AT + 1 + SB_N]);
+    }
+    c
+}
+
+fn sb_items(rec: &[u8], units: u8) -> Vec<Item> {
+    let v = sb_cfg(rec).sb_values();
+    (0..SB_N)
+        .map(|i| Item {
+            id: SB_IDS[i].into(),
+            path: SB_PRESET.into(),
+            name: SB_NAMES[i].into(),
+            sub: "Smart beacon".into(),
+            help: format!("{} Changing it makes the preset Custom.", SB_HELP[i]),
+            value: sb_text(i, v[i], units),
+            changed: v[i] != SB_PRESETS[0][i],
+            kind: Kind::Level,
+            choices: sb_choices(i, units).into_iter().map(|c| c.1).collect(),
+            hint: String::new(),
+            note: String::new(),
+        })
+        .collect()
+}
+
+/// APRS-24.2: one of Smart beacon's values set as the radio's page sets it (ferrite's own step: the preset becomes
+/// Custom from its values, the slow speed stays under the fast one), checked by ferrite's link session.
+fn set_sb(s: &Settings, rec: &[u8], ex: &Extras, i: usize, value: &str) -> Result<(Vec<u8>, Extras), String> {
+    if rec.len() != RECORD_LEN {
+        return Err(format!("{NEEDS}."));
+    }
+    let choices = sb_choices(i, s.units);
+    let want = choices.iter().find(|c| c.1.eq_ignore_ascii_case(value) || c.1.split(' ').next() == Some(value)).ok_or_else(|| {
+        format!("{}: one of {}", SB_NAMES[i], choices.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", "))
+    })?;
+    let mut c = sb_cfg(rec);
+    let now = c.sb_values()[i];
+    if sb_text(i, now, s.units) == want.1 {
+        return Ok((rec.to_vec(), ex.clone()));
+    }
+    c.sb_step(i, (want.0 as i32 - now as i32) / SB_LIMITS[i].2 as i32);
+    let mut r = rec.to_vec();
+    r[SB_AT] = c.sb_preset;
+    r[SB_AT + 1..SB_AT + 1 + SB_N].copy_from_slice(&c.sb);
+    scratch(|sc| {
+        sc.aprs = None;
+        sc.load(s);
+        sc.write_record(what::APRS, &r)?;
+        let back = sc.read_record(what::APRS)?;
+        Ok((back, ex.clone()))
+    })
+}
+
+/// APRS-13.6: message retries set, checked by ferrite's own link session.
+fn set_retries(s: &Settings, rec: &[u8], ex: &Extras, value: &str) -> Result<(Vec<u8>, Extras), String> {
+    if rec.len() != RECORD_LEN {
+        return Err("message retries need Ferrite 0.9.6 or later on the radio".into());
+    }
+    let i = RETRY_NAMES.iter().position(|n| n.eq_ignore_ascii_case(value)).ok_or_else(|| format!("Message retries: one of {}", RETRY_NAMES.join(", ")))?;
+    let mut r = rec.to_vec();
+    r[ferrite_app::link::APRS_RETRIES_AT] = i as u8;
+    scratch(|sc| {
+        sc.aprs = None;
+        sc.load(s);
+        sc.write_record(what::APRS, &r)?;
+        let back = sc.read_record(what::APRS)?;
+        Ok((back, ex.clone()))
+    })
 }
 
 /// APRS-57: one of auto reply's page values set: the record with it changed, checked by ferrite's own link session
@@ -265,9 +482,24 @@ fn set_reply(s: &Settings, rec: &[u8], ex: &Extras, field: &str, value: &str) ->
 /// One setting changed (`id` its menu number) to a value as the menu shows it: the new record and terminal-backed
 /// values, or the radio's reason.
 pub fn set(settings_rec: &[u8], rec: &[u8], ex: &Extras, id: &str, value: &str) -> Result<(Vec<u8>, Extras), String> {
+    if rec.len() == OLDER_LEN {
+        // An older radio's record: changed whole, then back to its length (refused when it needs the rest).
+        let (r, x) = set_whole(settings_rec, &whole(rec), ex, id, value)?;
+        return Ok((fit(&r, OLDER_LEN).map_err(|_| format!("{NEEDS}."))?, x));
+    }
+    set_whole(settings_rec, rec, ex, id, value)
+}
+
+fn set_whole(settings_rec: &[u8], rec: &[u8], ex: &Extras, id: &str, value: &str) -> Result<(Vec<u8>, Extras), String> {
     let s = settings_or_default(settings_rec);
+    if let Some(i) = SB_IDS.iter().position(|&x| x == id) {
+        return set_sb(&s, rec, ex, i, value.trim()); // APRS-24.2
+    }
     if let Some(field) = id.strip_prefix("reply.") {
         return set_reply(&s, rec, ex, field, value.trim()); // APRS-57
+    }
+    if id == "retries" {
+        return set_retries(&s, rec, ex, value.trim()); // APRS-13.6
     }
     let p = parse_path(id).filter(|p| p[0] == 5).ok_or_else(|| format!("{id}: not an APRS setting"))?;
     let name = path_name(&p).ok_or_else(|| format!("{id}: not a setting"))?;
@@ -357,15 +589,25 @@ fn own(ex: &Extras) -> Extras {
 
 /// The write from `base` (the radio's record and values, read just now) to `want`, run first through ferrite's link
 /// session.
+///
+/// An older radio's record ([`OLDER_LEN`]) is written at its own length: a whole record wanted there (a file from a
+/// newer radio) goes without the bytes that radio doesn't take, or is refused when it needs them ([`fit`]).
 pub fn plan(settings_rec: &[u8], base: &[u8], base_ex: &Extras, want: &[u8], want_ex: &Extras) -> Plan {
+    let problem = |e: String| Problem { what: "aprs".into(), number: 0, error: e };
+    let fitted = if length_ok(base.len()) && length_ok(want.len()) { fit(want, base.len()) } else { Err(format!("the APRS record is {} bytes here, {RECORD_LEN} in this Console", want.len())) };
+    let want = match fitted {
+        Ok(w) => w,
+        Err(e) => {
+            let changes = diff(settings_rec, &whole(base), base_ex, &whole(want), want_ex);
+            return Plan { changes, begin: begin_payload(0), ops: Vec::new(), cmds: Vec::new(), problems: vec![problem(e)] };
+        }
+    };
+    let want = want.as_slice();
     let changes = diff(settings_rec, base, base_ex, want, want_ex);
     let mut problems = Vec::new();
     let mut ops = Vec::new();
     let mut cmds = Vec::new();
-    let problem = |e: String| Problem { what: "aprs".into(), number: 0, error: e };
-    if base.len() != RECORD_LEN || want.len() != RECORD_LEN {
-        problems.push(problem(format!("the APRS record is {} bytes here, {RECORD_LEN} in this Console", want.len())));
-    } else if !changes.is_empty() {
+    if !changes.is_empty() {
         if base != want {
             ops.push(Op {
                 kind: "write",
@@ -391,7 +633,8 @@ pub fn plan(settings_rec: &[u8], base: &[u8], base_ex: &Extras, want: &[u8], wan
                 for c in &cmds {
                     sc.link_cmd(c).map_err(|e| format!("{c}: {e}"))?;
                 }
-                Ok::<_, String>((sc.read_record(what::APRS)?, sc.dump_values()))
+                // the scratch radio reads the whole record; an older radio keeps only its own length
+                Ok::<_, String>((sc.read_record(what::APRS)?[..want.len()].to_vec(), sc.dump_values()))
             })();
             r
         });
@@ -407,6 +650,49 @@ pub fn plan(settings_rec: &[u8], base: &[u8], base_ex: &Extras, want: &[u8], wan
         }
     }
     Plan { changes, begin: begin_payload(ops.len() as u16), ops, cmds, problems }
+}
+
+/// The APRS record's fields (LINK-43, as `aprs_record` puts them): the frequency, the texts (custom path, comment,
+/// auto reply's pattern and reply) whole, every other byte on its own (LINK-21.1).
+fn fields() -> Vec<crate::merge::Field> {
+    use ferrite_app::aprs::{COMMENT_LEN, CUSTOM_LEN, REPLY_TEXT_LEN, REPLY_TO_LEN};
+    use ferrite_app::link::APRS_REPLY_AT;
+    let f = |at, len| crate::merge::Field { at, len, bits: false };
+    let comment = APRS_REPLY_AT - 3 - COMMENT_LEN;
+    vec![
+        f(0, 2),
+        f(8, CUSTOM_LEN),
+        f(comment, COMMENT_LEN),
+        f(APRS_REPLY_AT + 1, REPLY_TO_LEN),
+        f(APRS_REPLY_AT + 1 + REPLY_TO_LEN, REPLY_TEXT_LEN),
+        f(SB_AT + 1, SB_N), // APRS-24.2: the Custom values together (the slow speed under the fast)
+    ]
+}
+
+/// LINK-21.1: the write's record and values: the edits put on the radio's APRS record as it is now, as Radio
+/// Settings' [`settings::merge`].
+#[allow(clippy::too_many_arguments)]
+pub fn merge(
+    settings_rec: &[u8],
+    base: &[u8],
+    base_ex: &Extras,
+    edited: &[u8],
+    edited_ex: &Extras,
+    fresh: &[u8],
+    fresh_ex: &Extras,
+    whole: bool,
+) -> crate::merge::Merged {
+    let d = |a: &[u8], ax: &Extras, b: &[u8], bx: &Extras| diff(settings_rec, a, ax, b, bx);
+    let mut m = crate::merge::merge(&fields(), &[], (base, base_ex), (edited, edited_ex), (fresh, fresh_ex), "Other", whole, d);
+    // APRS-15.4: the frequency is its low 16 bits and the top byte at the end, taken together from one side
+    let n = m.record.len();
+    if !whole && n == RECORD_LEN && base.len() == n && edited.len() == n && fresh.len() == n {
+        let freq = |r: &[u8]| [r[0], r[1], r[OLDER_LEN]];
+        let from = if freq(edited) != freq(base) { edited } else { fresh };
+        m.record[..2].copy_from_slice(&from[..2]);
+        m.record[OLDER_LEN] = from[OLDER_LEN];
+    }
+    m
 }
 
 /// The backup file: the record (hex), the terminal-backed values, with the settings as the menu shows them beside
@@ -466,8 +752,13 @@ pub fn restore(text: &str) -> Result<(Vec<u8>, Backup), String> {
     if rec.len() == ferrite_app::link::APRS_TEXT_AT {
         rec.push(0);
     }
+    // A backup from before message retries (0.9.5 and older): four, the default (APRS-13.6).
     if rec.len() == ferrite_app::link::APRS_RETRIES_AT {
         rec.push(ferrite_app::aprs::RETRIES_DEFAULT);
+    }
+    // A backup from before smart beacons and 70 cm (0.9.11 and older): the 16-bit frequency, Walking (APRS-24.2).
+    if rec.len() == OLDER_LEN {
+        rec.extend_from_slice(&older_tail());
     }
     Ok((rec, b))
 }
@@ -516,6 +807,36 @@ mod tests {
             .iter()
             .find(|i| i.id == id)
             .unwrap_or_else(|| panic!("{id} in {:?}", v.items.iter().map(|i| &i.id).collect::<Vec<_>>()))
+    }
+
+    /// LINK-21.1 (console#80): an APRS write keeps what the radio changed since the read (the comment) and takes
+    /// the edits (the SSID); a setting changed on both sides takes the edit, and the dialog says so.
+    #[test]
+    fn merge_onto_the_fresh_read() {
+        let srec = record_of(&Settings::DEFAULT);
+        let base = default_record();
+        let at = ferrite_app::link::APRS_REPLY_AT - 3 - ferrite_app::aprs::COMMENT_LEN;
+        let mut edited = base.clone();
+        edited[7] = 9; // SSID 9
+        let mut fresh = base.clone();
+        fresh[at..at + 5].copy_from_slice(b"hello");
+        let e = ex0();
+        let m = merge(&srec, &base, &e, &edited, &e, &fresh, &e, false);
+        assert_eq!(m.record[7], 9);
+        assert_eq!(&m.record[at..at + 5], b"hello");
+        assert_eq!(m.radio.len(), 1, "{:?}", m.radio);
+        assert!(m.overridden.is_empty(), "{:?}", m.overridden);
+        // The radio's SSID changed too: the edit wins, listed as replacing the radio's.
+        assert_ne!(base[7], 5);
+        fresh[7] = 5;
+        let m = merge(&srec, &base, &e, &edited, &e, &fresh, &e, false);
+        assert_eq!(m.record[7], 9);
+        assert_eq!(&m.record[at..at + 5], b"hello");
+        assert_eq!(m.overridden.len(), 1, "{:?}", m.overridden);
+        assert_eq!(m.overridden[0].id, "0 5 5 1");
+        let p = plan(&srec, &fresh, &m.record);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert_eq!(p.changes.len(), 1, "{:?}", p.changes);
     }
 
     /// LINK-43: the record's settings are MENU 0 5's own, named and valued as the menu shows them.
@@ -573,6 +894,29 @@ mod tests {
         assert_eq!(back, rec, "the defaults after it");
     }
 
+    /// APRS-13.6, LINK-43: message retries on this page (the radio's Messages options): 4 by default, Off to 4, a
+    /// bad one refused; a 0.9.5 radio's record can't take it; a backup from before it restores with the default.
+    #[test]
+    fn message_retries() {
+        let srec = record_of(&Settings::DEFAULT);
+        let rec = default_record();
+        let v = view(&srec, &rec);
+        let it = item(&v, "retries");
+        assert_eq!((it.value.as_str(), it.changed, it.kind), ("4", false, Kind::Pick));
+        assert_eq!(it.choices, ["Off", "1", "2", "3", "4"]);
+        let r = set(&srec, &rec, "retries", "off").unwrap();
+        assert_eq!(r[ferrite_app::link::APRS_RETRIES_AT], 0);
+        let v = view(&srec, &r);
+        assert_eq!((item(&v, "retries").value.as_str(), item(&v, "retries").changed), ("Off", true));
+        assert!(set(&srec, &r, "retries", "5").is_err());
+        let d = diff(&srec, &rec, &Extras::default(), &r, &Extras::default());
+        assert!(d.iter().any(|c| c.name == "Message retries" && c.to == "Off"), "{d:?}");
+        assert!(set(&srec, &rec[..ferrite_app::link::APRS_RETRIES_AT], "retries", "2").unwrap_err().contains("0.9.6"));
+        let old = backup(&srec, &rec[..ferrite_app::link::APRS_RETRIES_AT], "2026-11-21T22:00:00.000Z", BTreeMap::new());
+        let (back, _) = restore(&old).unwrap();
+        assert_eq!(back, rec, "four, the default, after it");
+    }
+
     /// LINK-43: a change is the menu's; a refusal is the radio's; the plan writes through ferrite's link session and
     /// the radio's record afterwards is the one asked for.
     #[test]
@@ -611,6 +955,157 @@ mod tests {
         assert!(!plan(&srec, &rec, &bad).problems.is_empty());
     }
 
+    fn send(rs: &mut RadioSide, p: &Plan) {
+        assert_eq!(rs.ask(msg::BEGIN, &p.begin).0, 0);
+        for op in &p.ops {
+            for pl in &op.payloads {
+                assert_eq!(rs.ask(op.msg, pl).0, 0);
+            }
+        }
+        rs.ask(msg::END, &[]);
+    }
+
+    /// APRS-24.2: Smart beacon's preset (0 5 6 6) and its page's seven values: Walking by default; a preset shows
+    /// its values; changing one makes it Custom from them, within the radio's limits and steps, the slow speed kept
+    /// under the fast; the speeds in 0 6 4's units; written and read back.
+    #[test]
+    fn smart_beacon() {
+        let srec = record_of(&Settings::DEFAULT);
+        let rec = default_record();
+        let v = view(&srec, &rec);
+        let p = item(&v, SB_PRESET);
+        assert_eq!((p.value.as_str(), p.kind, p.changed), ("Walking", Kind::Pick, false));
+        assert_eq!(p.choices, ["Walking", "Cycling", "Driving", "Custom"]);
+        let vals = |v: &View| SB_IDS.map(|id| item(v, id).value.clone());
+        assert_eq!(vals(&v), ["3 km/h", "30 min", "10 km/h", "3 min", "28\u{b0}", "255", "30 s"]);
+        assert!(SB_IDS.iter().all(|id| item(&v, id).kind == Kind::Level && !item(&v, id).changed));
+        assert_eq!(item(&v, "sb.fast_rate").choices.len(), 20, "30 s to 10 min by 30 s");
+        assert_eq!(item(&v, "sb.fast_speed").choices.first().map(String::as_str), Some("5 km/h"));
+        assert_eq!(item(&v, "sb.slope").choices.last().map(String::as_str), Some("1000"));
+        // Presets: their values shown, the Custom ones kept.
+        let r = set(&srec, &rec, SB_PRESET, "Driving").unwrap();
+        assert_eq!(r[SB_AT], 2);
+        assert_eq!(vals(&view(&srec, &r)), ["8 km/h", "30 min", "100 km/h", "3 min", "28\u{b0}", "410", "15 s"]);
+        let c = set(&srec, &rec, SB_PRESET, "Cycling").unwrap();
+        assert_eq!(vals(&view(&srec, &c)), ["5 km/h", "20 min", "25 km/h", "2 min", "28\u{b0}", "255", "20 s"]);
+        // A value changed: Custom, from Driving's values.
+        let r = set(&srec, &r, "sb.turn_time_typo", "20 s").map_or(r, |_| panic!("not a value"));
+        let r = set(&srec, &r, "sb.time", "20 s").unwrap();
+        let v = view(&srec, &r);
+        assert_eq!(item(&v, SB_PRESET).value, "Custom");
+        assert_eq!(vals(&v), ["8 km/h", "30 min", "100 km/h", "3 min", "28\u{b0}", "410", "20 s"]);
+        assert!(item(&v, "sb.time").changed);
+        // Limits and steps: the radio's.
+        for (id, bad) in [("sb.slow_speed", "61 km/h"), ("sb.fast_speed", "102 km/h"), ("sb.fast_rate", "45 s"), ("sb.angle", "4\u{b0}"), ("sb.slope", "1003"), ("sb.time", "7 s")] {
+            assert!(set(&srec, &r, id, bad).is_err(), "{id} {bad}");
+        }
+        assert!(set(&srec, &r, "sb.fast_rate", "10 min").is_ok());
+        // The slow speed stays under the fast: the fast one moves up, or the slow one down.
+        let r2 = set(&srec, &r, "sb.slow_speed", "60 km/h").unwrap();
+        let v2 = view(&srec, &r2);
+        assert_eq!((item(&v2, "sb.slow_speed").value.as_str(), item(&v2, "sb.fast_speed").value.as_str()), ("60 km/h", "100 km/h"));
+        let r2 = set(&srec, &r2, "sb.fast_speed", "5 km/h").unwrap();
+        let v2 = view(&srec, &r2);
+        assert_eq!((item(&v2, "sb.slow_speed").value.as_str(), item(&v2, "sb.fast_speed").value.as_str()), ("4 km/h", "5 km/h"));
+        let r3 = set(&srec, &r2, "sb.slow_speed", "40").unwrap();
+        let v3 = view(&srec, &r3);
+        assert_eq!((item(&v3, "sb.slow_speed").value.as_str(), item(&v3, "sb.fast_speed").value.as_str()), ("40 km/h", "45 km/h"));
+        // A record the radio refuses (slow not under fast): a problem, not a write.
+        let mut bad = r.clone();
+        bad[SB_AT + 1] = 100;
+        assert!(!plan(&srec, &rec, &bad).problems.is_empty());
+        // The speeds in mph when 0 6 4 says so.
+        let mut s = Settings::DEFAULT;
+        s.units = 1;
+        let mv = view(&record_of(&s), &rec);
+        assert_eq!(item(&mv, "sb.fast_speed").value, "6 mph");
+        assert!(super::set(&record_of(&s), &rec, &ex0(), "sb.fast_speed", "62 mph").is_ok());
+        // Written through the link and read back.
+        let p = plan(&srec, &rec, &r);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert!(p.changes.iter().any(|c| c.name == "Smart beacon" && c.to == "Custom"), "{:?}", p.changes);
+        assert!(p.changes.iter().any(|c| c.name == "Turn time" && c.to == "20 s"), "{:?}", p.changes);
+        let mut rs = RadioSide::new();
+        send(&mut rs, &p);
+        assert_eq!(ask_read(&mut rs), r);
+        assert_eq!(rs.app.aprs_cfg().sb_values(), [8, 30, 100, 18, 28, 82, 20]);
+    }
+
+    /// APRS-15.4: 0 5 4 takes 430-440 MHz as well as 64-300 MHz; the top byte goes with the record.
+    #[test]
+    fn seventy_cm() {
+        let srec = record_of(&Settings::DEFAULT);
+        let rec = default_record();
+        let r = set(&srec, &rec, "0 5 4", "432.500").unwrap();
+        assert_eq!(r[OLDER_LEN], 1, "86500 = 0x151E4: the top byte");
+        assert!(item(&view(&srec, &r), "0 5 4").value.contains("432.5"), "{:?}", item(&view(&srec, &r), "0 5 4"));
+        assert!(set(&srec, &rec, "0 5 4", "437.825").is_ok());
+        for bad in ["300.005", "429.995", "440.005", "350"] {
+            assert!(set(&srec, &rec, "0 5 4", bad).is_err(), "{bad}");
+        }
+        let p = plan(&srec, &rec, &r);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        let mut rs = RadioSide::new();
+        send(&mut rs, &p);
+        assert_eq!(rs.app.aprs_freq(), 43_250_000);
+        // LINK-21.1: the frequency's two parts merge together, from one side.
+        let fresh = set(&srec, &rec, "0 5 4", "144.800").unwrap();
+        let e = ex0();
+        let m = merge(&srec, &rec, &e, &r, &e, &fresh, &e, false);
+        assert_eq!((&m.record[..2], m.record[OLDER_LEN]), (&r[..2], r[OLDER_LEN]));
+        let edited = set(&srec, &rec, "0 5 5 1", "9").or_else(|_| set(&srec, &rec, "0 5 6 3", "High")).unwrap();
+        let m = merge(&srec, &rec, &e, &edited, &e, &r, &e, false);
+        assert_eq!((&m.record[..2], m.record[OLDER_LEN]), (&r[..2], r[OLDER_LEN]), "the radio's 70 cm kept");
+    }
+
+    /// An older radio (0.9.11, the record ending before the frequency's top byte): read and changed at its own
+    /// length, Smart beacon shown read only with why, 70 cm refused; the write sends only the bytes it takes; a
+    /// newer file goes on without the rest when that is Walking on 2 m, else it is refused.
+    #[test]
+    fn older_radio() {
+        let srec = record_of(&Settings::DEFAULT);
+        let full = default_record();
+        let old = full[..OLDER_LEN].to_vec();
+        assert!(length_ok(old.len()) && length_ok(full.len()) && !length_ok(OLDER_LEN - 1));
+        let v = view(&srec, &old);
+        assert!(v.items.iter().all(|i| !i.id.starts_with("sb.")));
+        let p = item(&v, SB_PRESET);
+        assert_eq!((p.kind, p.value.as_str()), (Kind::Readonly, "Walking"));
+        assert!(p.note.contains("newer radio firmware"));
+        assert!(v.notes.iter().any(|n| n.contains("newer radio firmware")), "{:?}", v.notes);
+        assert!(item(&v, "retries").kind == Kind::Pick, "the rest as before");
+        let r = set(&srec, &old, "0 5 6 3", "High").unwrap();
+        assert_eq!(r.len(), OLDER_LEN);
+        assert!(set(&srec, &old, "0 5 4", "432.500").unwrap_err().contains("newer radio firmware"));
+        assert!(set(&srec, &old, SB_PRESET, "Driving").is_err());
+        assert!(set(&srec, &old, "sb.time", "20 s").is_err());
+        // The write: the older record only. A radio holding more keeps its own past the end (Driving here).
+        let p = plan(&srec, &old, &r);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert_eq!(p.ops.len(), 1);
+        let mut rs = RadioSide::new();
+        let driving = set(&srec, &full, SB_PRESET, "Driving").unwrap();
+        send(&mut rs, &plan(&srec, &full, &driving));
+        send(&mut rs, &p);
+        let back = ask_read(&mut rs);
+        assert_eq!(back[..OLDER_LEN], r[..]);
+        assert_eq!(back[SB_AT], 2, "the bytes past the older record weren't sent");
+        // A whole record for it: Walking on 2 m goes without the rest; Driving or 70 cm are refused.
+        let mut walking = r.clone();
+        walking.extend_from_slice(&older_tail());
+        walking[SB_AT + 1..].copy_from_slice(&[9, 9, 50, 6, 30, 40, 10]); // Custom values kept, unused
+        let p = plan(&srec, &old, &walking);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert_eq!(p.ops.len(), 1);
+        for w in [set(&srec, &full, SB_PRESET, "Driving").unwrap(), set(&srec, &full, "0 5 4", "432.500").unwrap()] {
+            let p = plan(&srec, &old, &w);
+            assert!(p.ops.is_empty() && p.problems.iter().any(|e| e.error.contains("newer radio firmware")), "{:?}", p.problems);
+        }
+        // A backup from it restores whole, Walking on 2 m.
+        let t = backup(&srec, &old, "2026-12-01T12:00:00Z", BTreeMap::new());
+        assert_eq!(restore(&t).unwrap().0, full);
+    }
+
     #[test]
     fn backup_round_trip() {
         let rec = default_record();
@@ -636,7 +1131,9 @@ mod tests {
             ids,
             [
                 "0 5 4", "0 5 5 1", "0 5 5 2", "0 5 5 3", "0 5 5 6", "0 5 5 7", "0 5 6 1", "0 5 6 2", "0 5 6 3",
-                "0 5 6 4", "0 5 6 5", "0 5 7 1", "0 5 7 2", "0 5 7 3", "0 5 9 1", "0 5 9 2", "0 5 9 3", "0 5 9 4", "0 5 9 5", "0 5 9 9", "reply.to", "reply.delay", "reply.text"
+                "0 5 6 4", "0 5 6 5", "0 5 6 6", "sb.slow_speed", "sb.slow_rate", "sb.fast_speed", "sb.fast_rate",
+                "sb.angle", "sb.slope", "sb.time", "0 5 7 1", "0 5 7 2", "0 5 7 3", "0 5 9 1", "0 5 9 2", "0 5 9 3", "0 5 9 4", "0 5 9 5", "0 5 9 9", "reply.to", "reply.delay", "reply.text",
+                "retries"
             ]
         );
         assert_eq!(v.elsewhere.iter().filter(|e| e.starts_with("0 5 9 7")).count(), 1, "{:?}", v.elsewhere);

@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { videos } from "../videos.svelte";
+  // While the update runs (about two minutes), a feature video from ferritefw.dev, muted: the one the website's video
+  // list names for updates (videos.svelte.ts), so each release can change it. Offline or none: nothing shows.
+  let videoOk = $state(true);
+  void videos.load();
+  let videoSkipped = $state(false);
   // Firmware Update as a focused modal (Alex, Oct 29: the wizard): Check (versions, signature) → Update (progress,
   // keep the cable in) → Done. The flow itself is firmware.svelte.ts; the image is the bundled release unless a file
   // was chosen under Advanced. It can't be closed while the radio is in the middle of it.
@@ -8,6 +14,8 @@
   import { Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
   import { signatureText } from "../signature";
+  import { batteryAllows, batteryCheck } from "../batteryGuard";
+  import { appUpdate } from "../updates.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -16,6 +24,22 @@
   const onCable = $derived((radio.phase === "connected" || radio.phase === "outdated") && radio.kind === "cable");
   const step = $derived(firmware.stage === "done" ? 3 : firmware.running || firmware.stage === "failed" ? 2 : 1);
   const busy = $derived(firmware.running || radio.phase === "updating");
+
+  // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
+  // accept, below 30% refused.
+  let pct = $state<number | null>(null);
+  let reading = $state(false);
+  let goOn = $state(false);
+  async function readBattery() {
+    reading = true;
+    pct = await radio.battery();
+    reading = false;
+  }
+  $effect(() => {
+    if (onCable && step === 1) void readBattery();
+  });
+  const battery = $derived(batteryCheck(pct, "updating"));
+  const charged = $derived(batteryAllows(battery, goOn));
 
   // Open with nothing chosen: the bundled release.
   $effect(() => {
@@ -83,9 +107,18 @@
       {#if !onCable}
         <p class="warn">{radio.phase === "connected" || radio.phase === "outdated" ? "Updates need the cable: disconnect, then connect with the cable." : "Connect the radio with the cable first."}</p>
       {/if}
+      {#if onCable && !reading && battery.level !== "ok"}
+        <div class={battery.level === "refuse" ? "err" : "warn"} role="alert" data-k="battery">
+          <p>{battery.text}</p>
+          {#if battery.level === "warn"}
+            <label><input type="checkbox" bind:checked={goOn} data-k="battery-go-on" /> Update at {battery.pct}% anyway</label>
+          {/if}
+          {#if battery.level !== "unknown"}<button class="btn quiet" onclick={() => void readBattery()}>Check again</button>{/if}
+        </div>
+      {/if}
       <div class="row">
         <button class="btn" onclick={close}>Cancel</button>
-        <button class="btn primary" disabled={!ok || !onCable} onclick={() => firmware.start()}>Update</button>
+        <button class="btn primary" disabled={!ok || !onCable || reading || !charged || !!appUpdate.version} onclick={() => firmware.start()}>Update</button>
       </div>
     {:else if step === 2}
       <p class="msg" aria-live="polite">{firmware.message || "Starting…"}</p>
@@ -99,6 +132,12 @@
       {/if}
       {#if firmware.running}
         <p class="warn">Keep the cable in until this says done.</p>
+        {#if videoOk && !videoSkipped && videos.playable && videos.update}
+          <figure class="feature" data-k="update-video">
+            <video src={videos.mp4(videos.update)} poster={videos.poster(videos.update)} autoplay muted loop playsinline controls onerror={() => (videoOk = false)} aria-label="While you wait: a Ferrite feature"></video>
+            <figcaption>While you wait <button class="link" onclick={() => (videoSkipped = true)}>Hide</button></figcaption>
+          </figure>
+        {/if}
       {/if}
       {#if firmware.error}<div class="err" role="alert" aria-label="Update error">{firmware.error}</div>{/if}
       {#if firmware.stage === "failed" && !firmware.running}
@@ -266,5 +305,28 @@
     font-size: 22px;
     font-weight: 600;
     color: var(--green);
+  }
+  .feature {
+    margin: 12px 0 0;
+  }
+  .feature video {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+    background: #000;
+  }
+  .feature figcaption {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--sub);
+  }
+  .feature .link {
+    background: none;
+    border: 0;
+    padding: 0 0 0 8px;
+    color: var(--accent, inherit);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
   }
 </style>

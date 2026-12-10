@@ -25,6 +25,8 @@
   import { channels } from "./lib/channels.svelte";
   import { library } from "./lib/library.svelte";
   import ActivityLog from "./lib/pages/ActivityLog.svelte";
+  import Videos from "./lib/pages/Videos.svelte";
+  import { devOpts } from "./lib/devopts.svelte";
   import AprsHeard from "./lib/pages/AprsHeard.svelte";
   import AprsMessages from "./lib/pages/AprsMessages.svelte";
   import AprsMap from "./lib/pages/AprsMap.svelte";
@@ -34,6 +36,7 @@
   import AprsWaypoints from "./lib/pages/AprsWaypoints.svelte";
   import DtmfMemories from "./lib/pages/DtmfMemories.svelte";
   import Satellites from "./lib/pages/Satellites.svelte";
+  import Pictures from "./lib/pages/Pictures.svelte";
   import Pager from "./lib/pages/Pager.svelte";
   import PagerNames from "./lib/pages/PagerNames.svelte";
   import { satellites } from "./lib/satellites.svelte";
@@ -84,6 +87,7 @@
       ],
     },
     { id: "satellites", name: "Satellites" },
+    { id: "sstv", name: "SSTV" },
     {
       id: "firmware",
       name: "Firmware",
@@ -97,6 +101,7 @@
   const more: Page[] = [
     { id: "activity", name: "Event Log" },
     { id: "terminal", name: "Terminal" },
+    { id: "videos", name: "Videos" },
     { id: "about", name: "About" },
   ];
   const all: Page[] = [...sections.flatMap((x) => x.tabs ?? [{ id: x.id, name: x.name }]), ...more];
@@ -149,7 +154,7 @@
   // ?demo connects the demo radio at once; ?demo&press=MENU,DOWN then presses keys (NAME:long for a long one), one
   // every 300 ms: for trying the UI and for scripted checks. window.ferrite is the same for browser automation.
   const params = new URLSearchParams(location.search);
-  (window as unknown as { ferrite: unknown }).ferrite = { radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines };
+  (window as unknown as { ferrite: unknown }).ferrite = { radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
     id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;
@@ -252,6 +257,8 @@
         <About />
       {:else if page === "activity"}
         <ActivityLog />
+      {:else if page === "videos"}
+        <Videos />
       {:else if page === "aprs-messages"}
         <AprsMessages />
       {:else if page === "aprs-heard"}
@@ -270,6 +277,8 @@
         <DtmfMemories />
       {:else if page === "satellites"}
         <Satellites />
+      {:else if page === "sstv"}
+        <Pictures />
       {:else if page === "decoders-pager"}
         <Pager />
       {:else if page === "decoders-pager-names"}

@@ -7,7 +7,7 @@
   import ListWriteDialog from "./ListWriteDialog.svelte";
   import { radio } from "../radio.svelte";
   import { loadCore } from "../core";
-  import { backUp, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
+  import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import type { lists } from "../lists.svelte";
 
   type Store = (typeof lists)[keyof typeof lists];
@@ -125,14 +125,17 @@
         {#if menuOpen}
           <div class="menu" role="menu" aria-label="File">
             <button role="menuitem" disabled={busy} onclick={() => ((menuOpen = false), fileInput.click())}>
-              <b>Open…</b><span>A codeplug (.ferrite) or an older backup (.json); Write then puts it on the radio</span>
+              <b>Open…</b><span>A codeplug (.dipole) or an older backup (.json); Write then puts it on the radio</span>
             </button>
             <button role="menuitem" disabled={busy} onclick={() => void saving(saveCodeplug)}>
-              <b>Save as…</b><span>One codeplug (.ferrite): these {store.noun} with their unwritten changes, and everything else read or opened</span>
+              <b>Save as…</b><span>One codeplug (.dipole): these {store.noun} with their unwritten changes, and everything else read or opened</span>
             </button>
             <hr />
             <button role="menuitem" disabled={!connected || busy || !store.supported} onclick={() => void saving(() => backUp(store.key))}>
-              <b>Back up radio…</b><span>A fresh read of the radio's {store.noun} to a .ferrite; the editor is left alone</span>
+              <b>Back up radio…</b><span>A fresh read of the radio's {store.noun} to a .dipole; the editor is left alone</span>
+            </button>
+            <button role="menuitem" disabled={!connected || busy} onclick={() => void saving(backUpAll)}>
+              <b>Back up everything…</b><span>A fresh read of channels, settings, APRS settings and lists to one .dipole</span>
             </button>
             <button role="menuitem" disabled={busy || !pending} onclick={discard}>
               <b>Discard unwritten changes</b><span>Back as they were read</span>

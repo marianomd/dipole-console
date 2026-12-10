@@ -49,10 +49,23 @@ export async function shot(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path, contentType: "image/png" });
 }
 
+/** Chrome's save dialog (console#106) closes by itself in headless Chromium (a cancel): Console's saves take the
+ *  download instead, which the tests catch. A test's own stand-in for the dialog (install.spec) is left alone. */
+export async function noSaveDialog(page: Page) {
+  await page.addInitScript(() => {
+    const p = (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    if (typeof p === "function" && /\[native code\]/.test(String(p))) Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+  });
+}
+
 /** Console at `page` (live, channels), with the Bridge button pointed at the run's bridge. */
 export async function openConsole(page: Page, section = "live", bridge?: string) {
   const url = bridge ?? process.env.FERRITE_E2E_BRIDGE;
   if (!url) throw new Error("FERRITE_E2E_BRIDGE is not set (the bridge fixture starts the bridge)");
+  await noSaveDialog(page);
+  // Leaving a page that is still connected waits on its unload without end (the radio journey after Install's Done
+  // step, Dec 7, 2026): disconnected first, as a visitor would.
+  await disconnect(page).catch(() => {});
   await page.goto(`/?bridge=${encodeURIComponent(url)}#/${section}`);
   await closeWelcome(page);
 }
@@ -93,4 +106,34 @@ export const state = <T>(page: Page, f: (w: Win["ferrite"]) => T) =>
 /** Waits for the readback to show `id` (the poll runs every 150 ms on the cable). */
 export async function expectScreen(page: Page, id: string) {
   await expect.poll(() => screenId(page), { message: `the radio's screen is ${id}` }).toBe(id);
+}
+
+/** UPD-27: "Allow unsigned files" on, as a developer ticks it: the e2e build bundles local, unsigned images (the
+ *  reader, the restorer, test firmware), which Console otherwise refuses. The files already loaded are checked again. */
+export async function allowUnsigned(page: Page) {
+  await page.evaluate(async () => {
+    const f = (window as any).ferrite;
+    await f.firmware.setDevUnsigned(true);
+    f.install.recheckFerrite();
+  });
+}
+
+/** LINK-21.2: a write's dialog says its backup is kept in Console (no download); "Save this backup…" saves it as a
+ *  .ferrite (a download here: helpers' openConsole leaves no save dialog), kept in the shots folder as `as`. The
+ *  file's path and its `part` (settings.json, channels.json…) parsed. */
+export async function saveKept(page: Page, dialog: ReturnType<Page["getByRole"]>, as: string, part: string, timeout = 30_000) {
+  await expect(dialog.locator('[data-k="kept"]')).toContainText("Backup kept in Console until it closes", { timeout });
+  const dl = page.waitForEvent("download", { timeout });
+  await dialog.getByRole("button", { name: "Save this backup…" }).click();
+  const d = await dl;
+  expect(d.suggestedFilename()).toMatch(/\.dipole$/);
+  const path = join(shotsDir(), `${target()}-${as}`);
+  mkdirSync(shotsDir(), { recursive: true });
+  await d.saveAs(path);
+  await expect(dialog.locator('[data-k="kept-note"]')).toContainText("check your browser's downloads");
+  const { readZip } = await import("../../src/lib/zip");
+  const { readFileSync } = await import("node:fs");
+  const z = await readZip(readFileSync(path));
+  const text = z.get(`${part}.json`);
+  return { path, file: text ? JSON.parse(new TextDecoder().decode(text)) : null };
 }

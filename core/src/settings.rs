@@ -23,7 +23,7 @@ use crate::records::{begin_payload, write_payloads, Reader};
 use ferrite_app::persist::{Persist, Sink, Source};
 use ferrite_app::screens::groups::Group;
 use ferrite_app::screens::nav::Dest;
-use ferrite_app::settings::Settings;
+use ferrite_app::settings::{Settings, OWNER_MAX};
 use ferrite_app::term::cmd::{self, Done};
 use ferrite_app::Screen;
 use ferrite_core::keys::Key;
@@ -166,7 +166,7 @@ struct TextField {
     id: &'static str,
     name: &'static str,
     help: &'static str,
-    get: fn(&Settings) -> &[u8],
+    get: fn(&Settings) -> Vec<u8>,
     set: fn(&mut Settings, &[u8]),
     max: usize,
     /// Callsign rules (SETUP-12: capitals, digits and /) instead of printable ASCII.
@@ -177,7 +177,7 @@ const CALLSIGN: TextField = TextField {
     id: "0 8 6 1",
     name: "Callsign",
     help: "",
-    get: |s| s.callsign.as_bytes(),
+    get: |s| s.callsign.as_bytes().to_vec(),
     set: |s, v| s.set_callsign(v),
     max: 10,
     call: true,
@@ -186,7 +186,7 @@ const PON_TEXT: TextField = TextField {
     id: "pon_text",
     name: "Power-on text",
     help: "Shown at power on when the message is Text.",
-    get: |s| s.pon_text.as_bytes(),
+    get: |s| s.pon_text.as_bytes().to_vec(),
     set: |s, v| s.pon_text.set(v),
     max: 16,
     call: false,
@@ -197,27 +197,27 @@ const OWNER: [TextField; 3] = [
         id: "owner.name",
         name: "Name",
         help: "On the owner card (boot screen).",
-        get: |s| s.owner[0].as_bytes(),
-        set: |s, v| s.owner[0].set(v),
-        max: 20,
+        get: |s| s.owner_line(0).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(0, v),
+        max: OWNER_MAX[0],
         call: false,
     },
     TextField {
         id: "owner.phone",
         name: "Phone",
         help: "On the owner card.",
-        get: |s| s.owner[1].as_bytes(),
-        set: |s, v| s.owner[1].set(v),
-        max: 20,
+        get: |s| s.owner_line(1).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(1, v),
+        max: OWNER_MAX[1],
         call: false,
     },
     TextField {
         id: "owner.email",
         name: "E-mail",
         help: "On the owner card.",
-        get: |s| s.owner[2].as_bytes(),
-        set: |s, v| s.owner[2].set(v),
-        max: 20,
+        get: |s| s.owner_line(2).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(2, v),
+        max: OWNER_MAX[2],
         call: false,
     },
 ];
@@ -259,7 +259,7 @@ impl TextField {
     }
 
     fn item(&self, s: &Settings, path: &str, sub: &str) -> Item {
-        let v = String::from_utf8_lossy((self.get)(s)).into_owned();
+        let v = String::from_utf8_lossy(&(self.get)(s)).into_owned();
         Item {
             id: self.id.into(),
             path: path.into(),
@@ -1095,9 +1095,18 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
                 }
                 continue;
             }
-            let (mut kind, choices, hint, mut note) = classify(sc, &s, &p, name, &got.value);
+            let (mut kind, mut choices, hint, mut note) = classify(sc, &s, &p, name, &got.value);
             if class.linked == Some(false) {
                 (kind, note) = (Kind::Readonly, RADIO_ONLY.into());
+            }
+            // APRS-29.2, KISS-7 (decision 440): 0 5 3's KISS goes on and off only on the radio (the link keeps the
+            // radio's KISS): offered without it, and read only while the radio has it on.
+            if p == [5, 3] {
+                if s.aprs_select() == 3 {
+                    (kind, note) = (Kind::Readonly, RADIO_ONLY.into());
+                } else {
+                    choices.retain(|c| c != "KISS");
+                }
             }
             groups[g].items.push(Item {
                 id: id.clone(),
@@ -1175,6 +1184,10 @@ pub fn set(rec: &[u8], ex: &Extras, id: &str, value: &str) -> Result<(Vec<u8>, E
     }
     if class_of(&p).is_some_and(|c| c.linked == Some(false)) {
         return Err(format!("{id}: {RADIO_ONLY}"));
+    }
+    // APRS-29.2, KISS-7: KISS on or off is the radio's own (the link keeps the radio's KISS).
+    if p == [5, 3] && (value.trim().eq_ignore_ascii_case("KISS") || settings_of(rec).aprs_select() == 3) {
+        return Err(format!("{id} APRS mode: KISS {RADIO_ONLY}"));
     }
     let name = path_name(&p).ok_or_else(|| format!("{id}: not a setting"))?;
     let value = value.trim();
@@ -1330,6 +1343,66 @@ pub fn plan(base: &[u8], base_ex: &Extras, want: &[u8], want_ex: &Extras) -> Pla
     Plan { changes, begin: begin_payload(ops.len() as u16), ops, cmds: Vec::new(), problems }
 }
 
+/// The settings record's fields, as `Settings`' `save` puts them (LINK-21.1); the flag byte merges flag by flag.
+fn fields() -> Vec<crate::merge::Field> {
+    use crate::merge::Field;
+    struct Spans(Vec<Field>, usize);
+    impl Sink for Spans {
+        fn put(&mut self, b: &[u8]) {
+            self.0.push(Field { at: self.1, len: b.len(), bits: false });
+            self.1 += b.len();
+        }
+    }
+    let mut sp = Spans(Vec::new(), 0);
+    Settings::DEFAULT.save(&mut sp);
+    let d = Settings::DEFAULT;
+    let flags = Settings { show_hidden: !d.show_hidden, ..d };
+    if let Some(at) = first_diff(&record_of(&d), &record_of(&flags)) {
+        sp.0.iter_mut().filter(|f| f.at == at && f.len == 1).for_each(|f| f.bits = true);
+    }
+    sp.0
+}
+
+fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
+    a.iter().zip(b).position(|(x, y)| x != y)
+}
+
+/// The fields no menu item shows that the write dialog names (the home channel, CHAN-17; the FM radio's frequency).
+fn named() -> Vec<crate::merge::Named> {
+    use crate::merge::Named;
+    let d = Settings::DEFAULT;
+    let at = |s: Settings| first_diff(&record_of(&d), &record_of(&s));
+    let mut out = Vec::new();
+    if let Some(at) = at(Settings { home_ch: Some(d.home_ch.map_or(1, |n| n ^ 1)), ..d }) {
+        out.push(Named {
+            at,
+            name: "Home channel",
+            value: |r| home_channel(r).map_or_else(|| "none".into(), |n| n.to_string()),
+        });
+    }
+    let fm = Settings { fm_freq: d.fm_freq ^ 1, ..d };
+    if let Some(at) = at(fm) {
+        out.push(Named { at, name: "FM radio frequency", value: |r| format!("{:.2} MHz", settings_of(r).fm_freq as f64 / 100.0) });
+    }
+    out
+}
+
+/// LINK-21.1: the write's record and values: the edits (`base` as the editor read it, `edited`) put on the radio's
+/// record as it is now (`fresh`), with what the radio changed since the read and which of those the edits replace;
+/// `whole` (a loaded file) writes the edited record as it is.
+#[allow(clippy::too_many_arguments)]
+pub fn merge(
+    base: &[u8],
+    base_ex: &Extras,
+    edited: &[u8],
+    edited_ex: &Extras,
+    fresh: &[u8],
+    fresh_ex: &Extras,
+    whole: bool,
+) -> crate::merge::Merged {
+    crate::merge::merge(&fields(), &named(), (base, base_ex), (edited, edited_ex), (fresh, fresh_ex), "Other settings", whole, diff)
+}
+
 /// The backup file: Console's own JSON, the record as the link carries it (hex), the terminal-backed settings'
 /// values, and the settings as the menu shows them beside them for reading.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1398,6 +1471,36 @@ pub fn keep_pin(rec: &[u8], from: &[u8]) -> Vec<u8> {
     })
 }
 
+/// `rec` with the settings a link write leaves as the radio has them taken from `from` (the radio's own record), and
+/// the names of those that differed: the region, Extend TX, the PIN, setup, the cable port, the KISS port and the
+/// spare bytes (LINK-5, LINK-26: ferrite-app's `keep_protected`, which the plan's dry run applies). A file opened
+/// into the editor takes these from the radio, as its menu can't change them either: a backup restored onto a
+/// reinstalled radio writes everything else, and says what stays the radio's (the radio journey, Nov 26, 2026: a
+/// fresh install in its first-run Setup has no region, and the write was refused whole).
+pub fn keep_radio_only(rec: &[u8], ex: &Extras, from: &[u8]) -> (Vec<u8>, Vec<String>) {
+    let f = settings_of(from);
+    let s = settings_of(rec);
+    let kept = record_of(&Settings {
+        region: f.region,
+        extend_tx: f.extend_tx,
+        extend_warned: f.extend_warned,
+        pin_mode: f.pin_mode,
+        pin: f.pin,
+        pin_len: f.pin_len,
+        pin_misses: f.pin_misses,
+        pin_wait: f.pin_wait,
+        setup_done: f.setup_done,
+        cable_port: f.cable_port,
+        kiss_port: f.kiss_port,
+        spare_tokens: f.spare_tokens,
+        spare_temp: f.spare_temp,
+        spare_lock: f.spare_lock,
+        ..s
+    });
+    let names = if kept == rec { Vec::new() } else { diff(rec, ex, &kept, ex).into_iter().map(|c| format!("{} {}", c.path, c.name).trim().to_string()).collect() };
+    (kept, names)
+}
+
 /// The `.ferrite` codeplug's settings.json: the backup without the PIN lock (its record fields cleared, its menu
 /// entries left out: `docs/dev/codeplug-format.md`).
 pub fn codeplug_part(rec: &[u8], ex: &Extras, saved: &str, radio: BTreeMap<String, String>) -> String {
@@ -1453,6 +1556,90 @@ mod tests {
     fn diff(old: &[u8], new: &[u8]) -> Vec<Change> {
         super::diff(old, &ex0(), new, &ex0())
     }
+    fn merge(base: &Settings, edited: &Settings, fresh: &Settings) -> crate::merge::Merged {
+        let e = ex0();
+        super::merge(&record_of(base), &e, &record_of(edited), &e, &record_of(fresh), &e, false)
+    }
+
+    /// LINK-21.4, LINK-26 (the radio journey, Nov 26, 2026): a backup opened onto a reinstalled radio (no region yet, no PIN,
+    /// in its first-run Setup) takes the radio-only settings from the radio, so the dry run through ferrite's own
+    /// link session finds nothing it would keep: the rest is written. The names say what stays the radio's.
+    #[test]
+    fn a_loaded_file_keeps_the_radio_only_settings() {
+        let d = Settings::DEFAULT;
+        let radio = Settings { region: 0, setup_done: false, ..d };
+        let file = Settings { region: 2, setup_done: true, pin_len: 4, extend_tx: true, theme: d.theme ^ 1, ..d };
+        let (e, base) = (ex0(), record_of(&radio));
+        let before = plan(&base, &record_of(&file));
+        assert!(!before.problems.is_empty(), "the file as it is: the radio would keep its region");
+        let (kept, names) = keep_radio_only(&record_of(&file), &e, &base);
+        let p = plan(&base, &kept);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert_eq!(settings_of(&kept).theme, file.theme, "the rest is the file's");
+        assert!(names.iter().any(|n| n.ends_with("Region")), "{names:?}");
+        assert!(names.iter().any(|n| n.ends_with("Extend TX")), "{names:?}");
+        assert_eq!(keep_radio_only(&base, &e, &base), (base.clone(), Vec::new()), "nothing to keep: nothing named");
+    }
+
+    /// LINK-21.1 (console#80): the home channel and the FM radio's frequency (no menu item) changed on the radio
+    /// since the read survive a write of other edits, and the dialog lists them as the radio's changes.
+    #[test]
+    fn merge_keeps_what_the_radio_changed() {
+        let d = Settings::DEFAULT;
+        let edited = Settings { theme: d.theme ^ 1, ..d };
+        let fresh = Settings { home_ch: Some(41), fm_freq: d.fm_freq + 20, ..d };
+        let m = merge(&d, &edited, &fresh);
+        let got = settings_of(&m.record);
+        assert_eq!((got.home_ch, got.fm_freq, got.theme), (Some(41), d.fm_freq + 20, edited.theme));
+        assert!(m.overridden.is_empty(), "{:?}", m.overridden);
+        let home = m.radio.iter().find(|c| c.name == "Home channel").expect("the home channel listed");
+        assert_eq!((home.from.as_str(), home.to.as_str()), ("none", "42"));
+        let fm = m.radio.iter().find(|c| c.name == "FM radio frequency").expect("the FM frequency listed");
+        assert_eq!((fm.from.as_str(), fm.to.as_str()), ("101.10 MHz", "101.30 MHz"));
+        assert_eq!(m.radio.len(), 2, "{:?}", m.radio);
+        // The write is the radio's record plus the one edit: the plan changes the theme only.
+        let p = plan(&record_of(&fresh), &m.record);
+        assert_eq!(p.changes.len(), 1, "{:?}", p.changes);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+    }
+
+    /// LINK-21.1: an edited field wins over the radio's unchanged one; flags in the packed byte merge one by one.
+    #[test]
+    fn merge_takes_the_edits() {
+        let d = Settings::DEFAULT;
+        let edited = Settings { theme: d.theme ^ 1, scan_tx: !d.scan_tx, ..d };
+        let fresh = Settings { show_hidden: !d.show_hidden, ..d };
+        let got = settings_of(&merge(&d, &edited, &fresh).record);
+        assert_eq!((got.theme, got.scan_tx, got.show_hidden), (edited.theme, edited.scan_tx, fresh.show_hidden));
+        // Nothing changed on the radio: the edited record itself, and no drift.
+        let m = merge(&d, &edited, &d);
+        assert_eq!(m.record, record_of(&edited));
+        assert!(m.radio.is_empty() && m.overridden.is_empty());
+        // A loaded file goes whole: the radio's change since the read is listed as replaced.
+        let e = ex0();
+        let m = super::merge(&record_of(&d), &e, &record_of(&edited), &e, &record_of(&fresh), &e, true);
+        assert_eq!(m.record, record_of(&edited));
+        assert_eq!((m.radio.len(), m.overridden.len()), (1, 1), "{:?}", m.radio);
+    }
+
+    /// LINK-21.1: a setting changed both on the radio and in the editor: the edit wins, and the dialog says so
+    /// (`overridden`: the radio's value now -> the edit's).
+    #[test]
+    fn merge_edit_wins_a_conflict_and_says_so() {
+        let d = Settings::DEFAULT;
+        let edited = Settings { mic_gain: 3, ..d };
+        let fresh = Settings { mic_gain: 9, key_beep: !d.key_beep, ..d };
+        let m = merge(&d, &edited, &fresh);
+        let got = settings_of(&m.record);
+        assert_eq!((got.mic_gain, got.key_beep), (3, fresh.key_beep));
+        assert_eq!(m.radio.len(), 2, "{:?}", m.radio);
+        assert_eq!(m.overridden.len(), 1, "{:?}", m.overridden);
+        let o = &m.overridden[0];
+        let r = m.radio.iter().find(|c| c.id == o.id).expect("the overridden one is among the radio's changes");
+        assert_eq!(o.from, r.to, "from the radio's value now");
+        assert_ne!(o.to, o.from);
+    }
+
     /// CHAN-17: the home channel read from the record, numbered as people see it.
     #[test]
     fn home_channel_from_the_record() {
@@ -1524,7 +1711,7 @@ mod tests {
         assert!(settings.sq_soft);
         let mut upgraded = Bytes(Vec::new());
         settings.save(&mut upgraded);
-        assert_eq!(upgraded.0.len(), 427);
+        assert_eq!(upgraded.0.len(), 479);
         assert_eq!(&upgraded.0[..426], legacy.as_slice());
         assert_eq!(upgraded.0[426], 0);
     }
@@ -1582,6 +1769,7 @@ mod tests {
                 "Owner card"
             ]
         );
+        // DISP-18.2 (ferrite#381): 0 7 1 is a list, Theme (with Colour) and the colour Colour uses
         let theme = item(&v, "0 7 1");
         assert_eq!((theme.name.as_str(), theme.value.as_str(), theme.kind), ("Theme", "Daylight", Kind::Pick));
         assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk", "Yaesu", "Kenwood", "Yellow/black", "Orange", "Green LCD", "Orange LCD", "Graphite", "Emerald", "Olive LCD", "Colour"]);
@@ -1606,6 +1794,15 @@ mod tests {
             let i = item(&v, id);
             assert_eq!((i.kind, i.note.as_str()), (Kind::Readonly, RADIO_ONLY), "{id}");
         }
+        // APRS-29.2, KISS-6.1, KISS-7 (decision 440): 0 5 3 is Off, Tracker, On, KISS; 0 5 8 only KISS's port. KISS
+        // itself goes on only on the radio (the link keeps the radio's KISS), so choosing it here is refused.
+        let mode = item(&v, "0 5 3");
+        assert_eq!(mode.value, "Off");
+        assert!(mode.choices.iter().any(|c| c == "Tracker") && mode.choices.iter().any(|c| c == "On") && mode.choices.iter().any(|c| c == "Pager"), "{:?}", mode.choices);
+        let mut ports = item(&v, "0 5 8").choices.clone();
+        ports.sort();
+        assert_eq!(ports, ["Bluetooth", "Cable"]);
+        assert!(set(&rec, "0 5 3", "KISS").is_err(), "KISS on is the radio's own (KISS-7)");
         assert_eq!(item(&v, "0 9 4").value, "United States");
         // PWR-24.1 (decision 328): Low Power Mode and its Auto level go over the link now.
         for id in ["0 7 7 2", "0 7 7 3"] {
@@ -1614,8 +1811,12 @@ mod tests {
         }
         let lpm = set(&rec, "0 7 7 3", "30 %").unwrap();
         assert_eq!(settings_of(&lpm).lpm_below, 30);
-        // Typed: the pager frequency.
+        // Typed: the pager frequency (0 4 2 3 since Pager mode: 0 4 2 2 is Decode, DEC-20).
         assert_eq!(item(&v, "0 4 2 3").kind, Kind::Text);
+        assert_eq!(item(&v, "0 4 2 2").kind, Kind::Pick);
+        let mut speeds = item(&v, "0 4 2 5").choices.clone();
+        speeds.sort();
+        assert_eq!(speeds, ["1200", "2400", "512"], "DEC-4, DEC-23.2: the chip modem's speeds");
         let call = item(&v, "0 8 6 1");
         assert_eq!((call.kind, call.value.as_str()), (Kind::Text, "N0CALL"));
         // Not here: Dry TX (this power-on, not a setting), APRS Settings' (its record's and MENU 0 5's
@@ -1683,6 +1884,14 @@ mod tests {
         let new = set(&rec, "owner.name", "Alex").unwrap();
         assert_eq!(settings_of(&new).owner[0].as_bytes(), b"Alex");
         assert!(set(&rec, "owner.name", "x".repeat(21).as_str()).is_err());
+        // SETUP-11.1: the e-mail takes 40 characters, its last 20 in the record's own field (ferrite#378).
+        let mail = "alex.harvey.radio@ferritefw.example.org";
+        let new = set(&rec, "owner.email", mail).unwrap();
+        assert_eq!(settings_of(&new).owner_line(2).as_bytes(), mail.as_bytes());
+        assert_eq!(settings_of(&new).owner[2].as_bytes(), &mail.as_bytes()[..20]);
+        assert_eq!(item(&view(&new), "owner.email").value, mail);
+        assert!(set(&rec, "owner.email", "x".repeat(41).as_str()).is_err());
+        assert!(set(&rec, "owner.phone", "1".repeat(21).as_str()).is_err());
         assert!(diff(&rec, &rec).is_empty());
         // Channel-only mode on: still changed (the menu walk runs with it off, and it stays on).
         let mut co = settings_of(&rec);
@@ -1860,11 +2069,14 @@ mod tests {
         assert!(missing.is_empty(), "menu settings Console doesn't show: {missing:?}");
         // Shown from the settings record, not in the dump (not in `SETTINGS`: their own editors on the radio): the
         // weather location codes, the fixed positions (`set` takes them typed), the callsign, Extend TX, the PIN
-        // lock's three and the region (LINK-5: read only here); auto reply's page (APRS-57: its own rows, MENU 0 5 9 9).
+        // lock's three and the region (LINK-5: read only here); auto reply's page (APRS-57: its own rows, MENU 0 5 9 9);
+        // message retries (APRS-13.6: the Messages options' row); Smart beacon's page (APRS-24.2: its seven values,
+        // rows of their own under MENU 0 5 6 6, which the dump has). Greyed rows aren't in the dump either: Dark after
+        // (0 7 4 7) while Dim is off, and the two TX filters (0 8 8 6, 0 8 8 7) in a receive-only build.
         let extra: Vec<&String> = console.keys().filter(|id| !radio_list.contains_key(*id)).collect();
         assert_eq!(
             extra,
-            ["0 4 5 2", "0 5 5 5", "0 6 9", "0 8 6 1", "0 8 8 4", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to"],
+            ["0 4 5 2", "0 5 5 5", "0 6 9", "0 7 4 7", "0 8 6 1", "0 8 8 4", "0 8 8 6", "0 8 8 7", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to", "retries", "sb.angle", "sb.fast_rate", "sb.fast_speed", "sb.slope", "sb.slow_rate", "sb.slow_speed", "sb.time"],
             "rows Console shows that aren't in the radio's settings list"
         );
         // Editable in Console exactly when the radio takes a change over the link: another of its choices (or the

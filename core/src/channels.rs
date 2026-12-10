@@ -12,7 +12,7 @@ use ferrite_app::chan::{
 };
 use ferrite_app::data::ZoneCfg;
 use ferrite_app::persist::{Persist, Sink, Source};
-use ferrite_app::slot::{SlotCfg, DCS_FLAG, DCS_INV, DEFAULT_CFG, MODES, SQ_GLOBAL, STEPS};
+use ferrite_app::slot::{mode_narrow, SlotCfg, DCS_FLAG, DCS_INV, DEFAULT_CFG, MODES, SQ_GLOBAL, STEPS};
 use serde::{Deserialize, Serialize};
 
 /// The most channels the radio holds (4,000 since layout 3, decision 333).
@@ -228,7 +228,12 @@ pub fn parse_tone(w: &str) -> Result<u16, String> {
         return Ok(DCS_FLAG | if inv { DCS_INV } else { 0 } | c);
     }
     let w = w.strip_prefix(['T', 't']).unwrap_or(w).trim();
+    let w = w.strip_suffix("Hz").or_else(|| w.strip_suffix("hz")).unwrap_or(w).trim();
+    // One decimal, as the radio writes it; more are taken when they are zeros ("88.50", CHIRP's "88.500000"), and
+    // none ("100", "100.") is .0. A tone finer than 0.1 Hz isn't one the radio holds.
     let (i, f) = w.split_once('.').unwrap_or((w, "0"));
+    let f = if f.len() > 1 { f.trim_end_matches('0') } else { f };
+    let f = if f.is_empty() { "0" } else { f };
     let ok = !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()) && f.len() == 1 && f.as_bytes()[0].is_ascii_digit();
     if !ok {
         return Err(bad());
@@ -251,7 +256,7 @@ pub struct ChanView {
     pub duplex: String,
     /// MHz: the shift (+/-), or the split's TX frequency; empty for simplex.
     pub offset: String,
-    /// FM, NFM, AM (and USB, LSB, CW on an HF channel).
+    /// FM, NFM, AM, NAM, WFM (and USB, LSB, CW on an HF channel).
     pub mode: String,
     pub rx_tone: String,
     pub tx_tone: String,
@@ -525,7 +530,7 @@ impl ChanView {
         let rx = parse_mhz(&self.rx).ok_or("rx: a frequency in MHz, e.g. 146.52")?;
         let mut g = DEFAULT_CFG;
         g.mode = pick(&MODES, &self.mode, "mode")? as u8;
-        g.narrow = g.mode == 1;
+        g.narrow = mode_narrow(g.mode);
         g.rx_tone = parse_tone(&self.rx_tone).map_err(|e| format!("rx tone: {e}"))?;
         g.tx_tone = parse_tone(&self.tx_tone).map_err(|e| format!("tx tone: {e}"))?;
         let off = || parse_mhz(&self.offset).ok_or_else(|| "offset: MHz, e.g. 0.6".to_string());

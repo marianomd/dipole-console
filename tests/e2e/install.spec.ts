@@ -2,12 +2,15 @@
 // and its dump (the Rust reader's fdumpz with coded chunks, BACKUP-9.6; hwtest's fdump), and Ferrite's STOCK_RESTORE; the simulator answers HELLO. The backup, saving it, the SSB patch
 // from a synthetic stock file, the install; back to stock; the refusals. Never on a radio: Alex runs the radio checks
 // by hand (docs/TESTING.md).
-import { createZip, readZip } from "../../src/lib/zip";
+import { crc32, createZip, readZip } from "../../src/lib/zip";
 import { type Page, type Route } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, onRadio, shot, test } from "./helpers";
+import { allowUnsigned, expect, onRadio, shot, test } from "./helpers";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
 test.setTimeout(150_000);
@@ -91,12 +94,14 @@ const ferriteBtf = pack(image(24 * 1024 - 1124, "Ferrite terminal"));
 /** The Rust reader (ferrite decision 264): fdump and fdumpz in its help; hwtest's has fdump only. */
 const readerBtf = pack(image(12 * 1024, "fdump <addr> <len> [baud]\r\nfdumpz <addr> <len> [baud]", "v0.0.1"));
 const hwtestBtf = pack(image(12 * 1024, "fdump <addr> <len> [baud]", "v0.0.1"));
+/** The restorer (BACKUP-13): its mark, as core's RESTORER_MARK and fakeboot's. */
+const restorerBtf = pack(image(12 * 1024, "Ferrite restorer: BACK13", "v0.0.1"));
 /** The synthetic stock image of core/tests/fixtures (a run of patch records, nothing of Radtel's). */
 const stockBtf = pack(readFileSync(new URL("../../core/tests/fixtures/ssb-synthetic.bin", import.meta.url)));
 
 /** The bundled release, served to the page (the real one comes from scripts/bundle-firmware.mjs). */
 async function serveRelease(page: Page, badSum = false, reader = readerBtf) {
-  const files: Record<string, Buffer> = { "ferrite-test.btf": ferriteBtf, "reader-test.btf": reader };
+  const files: Record<string, Buffer> = { "ferrite-test.btf": ferriteBtf, "reader-test.btf": reader, "restorer-test.btf": restorerBtf };
   await page.route("**/firmware/**", (route: Route) => {
     const name = route.request().url().split("/firmware/")[1].split("?")[0];
     if (name === "manifest.json")
@@ -104,6 +109,7 @@ async function serveRelease(page: Page, badSum = false, reader = readerBtf) {
         json: {
           ferrite: { version: "v9.8.7", file: "ferrite-test.btf", sha256: badSum ? "00".repeat(32) : sha(ferriteBtf) },
           reader: { version: "reader", file: "reader-test.btf", sha256: sha(reader) },
+          restorer: { version: "restorer", file: "restorer-test.btf", sha256: sha(restorerBtf) },
         },
       });
     const b = files[name];
@@ -144,8 +150,11 @@ async function open(page: Page, picker = false, at: "install" | "restore" = "ins
     });
   }, picker);
   if (at === "install") {
+    // BACKUP-1.6: Install's radio doesn't answer as Ferrite (stock), unless the test says it does
+    const m = existsSync(modeFile()) ? JSON.parse(readFileSync(modeFile(), "utf8")) : { deaf_ms: 300 };
+    if (!("no_hello" in m)) writeFileSync(modeFile(), JSON.stringify({ ...m, no_hello: true }));
     await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#install`);
-    await expect(wizard(page).getByRole("heading", { name: "Install Ferrite" })).toBeVisible();
+    await expect(wizard(page).getByRole("heading", { name: "Install Dipole" })).toBeVisible();
     await wizard(page).getByRole("button", { name: "Bridge" }).click();
   } else {
     await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#/restore`);
@@ -153,11 +162,12 @@ async function open(page: Page, picker = false, at: "install" | "restore" = "ins
     await card(page, "Back to stock").getByRole("button", { name: "Bridge" }).click();
   }
   await expect(page.locator('[data-k="port"]')).toContainText("Bridge");
+  await allowUnsigned(page); // the e2e build's reader, restorer and test firmware are local and unsigned (UPD-27)
 }
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const wizard = (page: Page) => page.getByRole("dialog", { name: "Install Ferrite" });
-/** The wizard's step on screen (Connect, Back up, SSB, Install, Done). */
+const wizard = (page: Page) => page.getByRole("dialog", { name: "Install Dipole" });
+/** The wizard's step on screen (Connect, Back up, Install, Done; no SSB step: decision 457). */
 const step = (page: Page) => wizard(page).locator('[aria-current="step"]');
 
 async function backUp(page: Page) {
@@ -165,14 +175,14 @@ async function backUp(page: Page) {
   await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
 }
 
-test("install: back up, save, SSB from the stock file, install with the patch", async ({ page }, info) => {
+test("install: back up, save, install; no SSB file asked for", async ({ page }, info) => {
   const flash = chip();
   const flashPath = join(dir(), "flash.bin");
   writeFileSync(flashPath, flash);
   setMode({ flash: flashPath, corrupt_every: 37, cut_every: 53, marker: "55563835" + "FF".repeat(12) }); // stock's UV85 (BACKUP-12)
   await serveRelease(page);
   await open(page);
-  await expect(page.locator('[data-k="release"]')).toContainText("Ferrite v9.8.7"); // the Install tab's Advanced
+  await expect(page.locator('[data-k="release"]')).toContainText("Dipole v9.8.7"); // the Install tab's Advanced
   await expect(step(page)).toHaveText("Back up");
   await shot(page, info, "70-install-start");
 
@@ -189,11 +199,11 @@ test("install: back up, save, SSB from the stock file, install with the patch", 
   expect(dump.kinds["0"]).toBeGreaterThan(0);
   // Nothing else until the file is saved (BACKUP-2).
   await expect(step(page)).toHaveText("Back up");
-  await expect(b.getByRole("button", { name: "Install Ferrite" })).toHaveCount(0);
+  await expect(b.getByRole("button", { name: "Install Dipole" })).toHaveCount(0);
   await shot(page, info, "71-install-backup");
 
   const [dl] = await Promise.all([page.waitForEvent("download"), b.getByRole("button", { name: "Save the backup…" }).click()]);
-  expect(dl.suggestedFilename()).toMatch(/^rt950pro-backup-[0-9A-Z]{20}-\d{8}-UV85\.fbin$/); // the marker travels in the name
+  expect(dl.suggestedFilename()).toMatch(/^rt950pro-backup-[0-9A-Z]{20}-\d{8}-\d{6}-UV85\.fbin$/); // the marker travels in the name
   // Decision 407: one zip, the SPI flash as spi.bin and a manifest (no icons.bin: the fake radio's area is erased).
   const z = await readZip(readFileSync(await dl.path()));
   const saved = Buffer.from(z.get("spi.bin")!);
@@ -205,18 +215,15 @@ test("install: back up, save, SSB from the stock file, install with the patch", 
   expect(z.has("icons.bin")).toBe(false);
   await b.getByRole("button", { name: "I have saved it" }).click();
   await expect(b.locator('[data-k="saved"]')).toContainText("saved");
+  // Dipole keeps the optional SSB step; skipping it leaves the way to add a patch later.
   await expect(step(page)).toHaveText("SSB");
-
-  await page.getByLabel("Stock firmware file").setInputFiles({ name: "RT_950Pro_test.BTF", mimeType: "application/octet-stream", buffer: stockBtf });
-  await expect(page.locator('[data-k="ssb"]')).toContainText("1200 records");
-  await expect(page.locator('[data-k="ssb"]')).toContainText("not one Ferrite knows");
-  await b.getByRole("button", { name: "Continue" }).click();
-
+  await b.getByRole("button", { name: "Skip", exact: true }).click();
   await expect(step(page)).toHaveText("Install");
-  await expect(b).toContainText("with your SSB patch");
-  await expect(b.locator('[data-k="release"]')).toHaveText("Ferrite v9.8.7");
-  await b.getByRole("button", { name: "Install Ferrite" }).click();
-  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Ferrite v", { timeout: 60_000 });
+  await expect(b.locator('[data-k="ssb"]')).toContainText("Firmware › Add SSB");
+  await expect(b.getByLabel("Stock firmware file")).toHaveCount(0);
+  await expect(b.locator('[data-k="release"]')).toHaveText("Dipole v9.8.7");
+  await b.getByRole("button", { name: "Install Dipole" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Dipole v", { timeout: 60_000 });
   // Done updating: the cable is Console's usual connection again, not held by Install (Alex, Oct 22).
   await expect(page.getByRole("region", { name: "Installed" })).toContainText("connected to it as usual", { timeout: 20_000 });
   await shot(page, info, "72-install-done");
@@ -228,7 +235,143 @@ test("install: back up, save, SSB from the stock file, install with the patch", 
   expect(rs[0].errors).toEqual([]);
   expect(rs[1].reader).toBe(false);
   expect(rs[1].errors).toEqual([]);
-  expect(rs[1].blocks).toBeGreaterThan(ferriteBtf.length / 1024 + 9); // the patch (9.6 KB) is in it
+  expect(rs[1].blocks).toBeLessThan(ferriteBtf.length / 1024 + 9); // no patch bundled (none from the radio)
+});
+
+test("install: an optional stock file extracts SSB after the verified backup", async ({ page }) => {
+  const flashPath = join(dir(), "optional-ssb-flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  await backUp(page);
+  const b = wizard(page);
+  await Promise.all([page.waitForEvent("download"), b.getByRole("button", { name: "Save the backup…" }).click()]);
+  await b.getByRole("button", { name: "I have saved it" }).click();
+  await expect(step(page)).toHaveText("SSB");
+  await b.getByLabel("Stock firmware file").setInputFiles({ name: "synthetic-stock.BTF", mimeType: "application/octet-stream", buffer: stockBtf });
+  await expect(b.locator('[data-k="ssb"]')).toContainText("SSB patch found");
+  await b.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(step(page)).toHaveText("Install");
+  expect(results().every((r: { reader: boolean }) => r.reader)).toBe(true, "the optional file never starts an install");
+});
+
+/** An unsigned .ffw for the feed (firmware.spec's: ferrite's tools/ffw.py packs the image and a text part). */
+function feedFfw(btf: Buffer): Buffer {
+  const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+  const d = mkdtempSync(join(tmpdir(), "ferrite-feed-"));
+  const body = Buffer.from("\x01\x00\x00\x00\x08\x00\x00\x02hi", "latin1");
+  const h = Buffer.alloc(32);
+  h.write("FTXT", 0, "latin1");
+  h.writeUInt16LE(1, 4);
+  h.write("e2e0002", 8, "latin1");
+  h.writeUInt32LE(body.length, 24);
+  h.writeUInt32LE(crc32(body) >>> 0, 28);
+  writeFileSync(join(d, "x.btf"), btf);
+  writeFileSync(join(d, "text-en.bin"), Buffer.concat([h, body]));
+  writeFileSync(join(d, "parts.json"), JSON.stringify([{ file: "text-en.bin", magic: "FTXT", addr: 0x090000, max: 0x10000 }]));
+  const r = spawnSync("python3", [`${ferrite}/tools/ffw.py`, "pack", join(d, "x.ffw"), "--btf", join(d, "x.btf"), "--parts", d, "--kind", "tx", "--build", "e2e0002", "--version", "9.8.7"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`ffw.py: ${r.stderr}`);
+  const b = readFileSync(join(d, "x.ffw"));
+  rmSync(d, { recursive: true, force: true });
+  return b;
+}
+
+/** INST-15 (ferrite#293): the website build carries no Ferrite release, so Install takes ferritefw.dev's feed's, as
+ *  Update does: downloaded, its checksum checked, said to be from ferritefw.dev; offline, it says so. */
+test("install: the website's release comes from the feed (ferrite#293)", async ({ page }) => {
+  const ffw = feedFfw(ferriteBtf);
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/latest.json*", (route: Route) =>
+    route.fulfill({
+      json: {
+        format: "ferrite-feed-1",
+        ferrite: { version: "v9.8.7", protocol: 1, file: "ferrite-9.8.7.ffw", url: "https://ferritefw.dev/releases/ferrite-9.8.7.ffw", sha256: sha(ffw) },
+        console: { version: "0.0.1" },
+      },
+    }),
+  );
+  await page.route("https://ferritefw.dev/releases/ferrite-9.8.7.ffw*", (route: Route) => route.fulfill({ body: ffw, contentType: "application/octet-stream" }));
+  await open(page);
+  await allowUnsigned(page); // the test .ffw is a local build's
+  await expect(page.locator('[data-k="release"]')).toContainText("Ferrite v9.8.7");
+  await expect(page.locator('[data-k="release"]')).toContainText("from ferritefw.dev");
+  await expect(page.getByText("No Ferrite image")).toHaveCount(0);
+});
+
+/** A file picked under Advanced while the website's release is still downloading stays the one Install sends: the
+ *  release that lands after it doesn't replace it (a radio got ferritefw.dev's 0.9.10 instead of the picked test
+ *  image, Dec 7, 2026). */
+test("install: a file picked before the website's release lands stays picked", async ({ page }) => {
+  const ffw = feedFfw(ferriteBtf);
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/latest.json*", (route: Route) =>
+    route.fulfill({
+      json: {
+        format: "ferrite-feed-1",
+        ferrite: { version: "v9.8.7", protocol: 1, file: "ferrite-9.8.7.ffw", url: "https://ferritefw.dev/releases/ferrite-9.8.7.ffw", sha256: sha(ffw) },
+        console: { version: "0.0.1" },
+      },
+    }),
+  );
+  let land!: () => void;
+  const landed = new Promise<void>((ok) => (land = ok));
+  await page.route("https://ferritefw.dev/releases/ferrite-9.8.7.ffw*", async (route: Route) => {
+    await landed; // the download takes a while: the owner picks a file meanwhile
+    await route.fulfill({ body: ffw, contentType: "application/octet-stream" });
+  });
+  await open(page);
+  await allowUnsigned(page);
+  await page.getByLabel("Ferrite file").setInputFiles({ name: "picked.btf", mimeType: "application/octet-stream", buffer: Buffer.from(ferriteBtf) });
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  land();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n")).toContain("the release arrived after a picked file: the file stays");
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  await expect(page.locator('p[data-k="release"]')).not.toContainText("from ferritefw.dev");
+});
+
+test("install: no bundled release and the feed offline: said, a file still works (ferrite#293)", async ({ page }) => {
+  // The reader served too: a reader that didn't load (the preview answers its index.html, whose checksum is wrong)
+  // put its own error over the feed's in the one release message, a few milliseconds after the feed's, so this saw
+  // the feed's only when it polled in between.
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/**", (route: Route) => route.abort());
+  await open(page);
+  await expect(page.getByText("couldn't get the Ferrite release from ferritefw.dev").first()).toBeAttached();
+});
+
+test("install: a refused reader says why on Back up before it is pressed (console#102)", async ({ page }) => {
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  await expect(step(page)).toHaveText("Back up");
+  const go = wizard(page).getByRole("button", { name: "Back up the radio" });
+  await expect(go).toBeEnabled();
+  // Allow unsigned files off: the e2e build's unsigned reader is refused (UPD-27).
+  await page.evaluate(async () => {
+    const f = (window as any).ferrite;
+    await f.firmware.setDevUnsigned(false);
+    f.install.recheckFerrite();
+  });
+  await expect(wizard(page).locator('[data-k="reader-problem"]')).toContainText("Allow unsigned files");
+  await expect(go).toBeDisabled();
+  await allowUnsigned(page);
+  await expect(wizard(page).locator('[data-k="reader-problem"]')).toHaveCount(0);
+  await expect(go).toBeEnabled();
 });
 
 test("install: Chrome's save dialog saves the backup once and reads it back", async ({ page }) => {
@@ -243,10 +386,10 @@ test("install: Chrome's save dialog saves the backup once and reads it back", as
   let downloads = 0;
   page.on("download", () => downloads++);
   await b.getByRole("button", { name: "Save the backup…" }).click();
-  await expect(b.locator('[data-k="saved"]')).toContainText(/saved: rt950pro-backup-[0-9A-Z]{20}-\d{8}\.fbin/);
+  await expect(b.locator('[data-k="saved"]')).toContainText(/saved: rt950pro-backup-[0-9A-Z]{20}-\d{8}-\d{6}\.fbin/);
   expect(await page.evaluate(() => (window as unknown as { __writes: number }).__writes)).toBe(1);
   expect(downloads).toBe(0);
-  await expect(step(page)).toHaveText("SSB");
+  await expect(step(page)).toHaveText("Install");
 });
 
 test("install: a copy that passes every chunk but not the radio's CRC is read again at 115200, and then kept", async ({ page }) => {
@@ -255,13 +398,13 @@ test("install: a copy that passes every chunk but not the radio's CRC is read ag
   writeFileSync(flashPath, chip());
   setMode({ flash: flashPath, wrong_first_dump: true });
   await serveRelease(page);
-  // High speed on (decision 408): the first read at 230400, the second at 115200.
+  // BACKUP-9.6 (Nov 25, 2026): both reads at the cable's 115200, High speed or not: no rate switch.
   await page.addInitScript(() => localStorage.setItem("ferrite-console-cable-high-speed", "on"));
   await open(page);
   await backUp(page);
   const d = dumpResult() as { z: boolean; rates: number[] };
   expect(d.z).toBe(true);
-  expect(d.rates).toEqual([230400, 115200]);
+  expect(d.rates).toEqual([115200, 115200]);
   await expect(wizard(page).getByText(/read twice/)).toHaveCount(0);
 });
 
@@ -299,43 +442,188 @@ test("install: a pending phone update is refused after the backup; a bad checksu
   // Proving the save by picking the file again works too.
   await page.getByLabel("Saved backup").setInputFiles({ name: "saved.bin", mimeType: "application/octet-stream", buffer: chip(true) });
   await expect(w.locator('[data-k="saved"]')).toContainText("saved.bin");
-  await w.getByRole("button", { name: "Skip" }).click();
   await expect(w.locator('[data-k="install-block"]')).toContainText("update is waiting");
-  await expect(w.getByRole("button", { name: "Install Ferrite" })).toBeDisabled();
+  await expect(w.getByRole("button", { name: "Install Dipole" })).toBeDisabled();
   expect(results().length).toBe(1); // the reader only
 });
 
-/** ferrite#421, #422: a radio already on Ferrite that doesn't answer HELLO only reaches Install, whose backup then finds
- *  Ferrite's storage (BACKUP-1.4). The reader runs in Ferrite's place by then: Install offers Update, which sends the
- *  release through the bootloader on the cable Install held, and connects to it as usual. */
-test("install: a backup of a radio already on Ferrite offers Update, which sends Ferrite back (ferrite#421)", async ({ page }) => {
-  const flash = chip();
+/** Dipole's layout 3 header on `flash` (ferrite-store's: "FRRT", version, its CRC): a chip Dipole has set up. */
+function withDipoleHeader(flash: Buffer): Buffer {
+  const out = Buffer.from(flash);
   const h = Buffer.alloc(20, 0xff);
-  h.writeUInt32LE(0x54525246, 0); // "FRRT": ferrite-store's layout header, layout 3
+  h.writeUInt32LE(0x54525246, 0);
   h.writeUInt16LE(3, 4);
   h.writeUInt32LE(crc32(h.subarray(0, 16)) >>> 0, 16);
-  h.copy(flash, 0);
+  h.copy(out, 0);
+  return out;
+}
+
+/** BACKUP-1.6: a radio that answers as Dipole at connect goes to Update: nothing backed up, nothing written. */
+test("install: a radio that answers as Dipole goes to Update, nothing written", async ({ page }) => {
   const flashPath = join(dir(), "flash-ferrite.bin");
+  writeFileSync(flashPath, withDipoleHeader(chip()));
+  setMode({ flash: flashPath, no_hello: false });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const note = w.locator('[data-k="ferrite-answered"]');
+  await expect(note).toContainText("This radio runs Dipole");
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toHaveCount(0);
+  await note.getByRole("button", { name: "Go to Update" }).click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/firmware$/);
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing flashed
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("answered: Update");
+});
+
+/** BACKUP-1.6 (Alex, Dec 6): a radio started in update mode answers no HELLO whatever it runs: Install asks a Dipole
+ *  radio to be started normally first, and goes on only when told. */
+test("install: a radio already in update mode is asked to start normally if it runs Dipole", async ({ page }) => {
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath, update_mode: true });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const note = w.locator('[data-k="update-mode"]');
+  await expect(note).toContainText("Your radio is in update mode. If it runs Dipole, turn it off and on normally");
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toHaveCount(0);
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing written: one probe only
+  await note.getByRole("button", { name: "Go on" }).click();
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toBeVisible();
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("the radio is in update mode already");
+  expect(log).toContain("update mode: the owner goes on");
+});
+
+/** BACKUP-1.6 (ferrite#446): Dipole's storage on a radio that didn't answer as Dipole is old data nothing can vouch
+ *  for (stock or another firmware may have written over it). Not a failure: the backup is saved as usual; Install
+ *  then needs the erase ticked, erases Dipole's ranges with the restorer (never calibration or the update area) and
+ *  sends Dipole in the bootloader's window after it, so Dipole starts fresh. */
+test("install: old Dipole data on a radio not running Dipole is erased, once ticked, before Dipole goes on", async ({ page }) => {
+  const flash = withDipoleHeader(chip());
+  const flashPath = join(dir(), "flash-after-stock.bin");
   writeFileSync(flashPath, flash);
   setMode({ flash: flashPath });
   await serveRelease(page);
   await open(page);
   const w = wizard(page);
-  await w.getByRole("button", { name: "Back up the radio" }).click();
-  const note = w.locator('[data-k="ferrite-on-radio"]');
-  await expect(note).toContainText("This radio already runs custom firmware: update it instead.", { timeout: 90_000 });
+  await backUp(page);
   await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await note.getByRole("button", { name: "Update Dipole" }).click();
-  await expect(w).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/firmware$/);
-  await expect(page.locator('[data-k="after"]')).toContainText("v", { timeout: 60_000 });
+  await expect(w.getByRole("alert").filter({ hasText: "radio running Dipole" })).toHaveCount(0); // not an error
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  await expect(step(page)).toHaveText("Install");
+  const left = w.locator('[data-k="leftover"]');
+  await expect(left).toContainText("Old Dipole data is on this radio's chip and will be erased");
+  await expect(left).toContainText("If this radio runs Dipole and works, stop here");
+  // console#177: a header alone holds nothing to recover: said plainly, and the install goes on
+  await expect(left.locator('[data-k="recovered-none"]')).toContainText("holds no channels, zones, settings or contacts Console can read. Dipole installs as usual.");
+  await expect(left.getByRole("button", { name: "Save as codeplug…" })).toHaveCount(0);
+  const go = w.getByRole("button", { name: "Erase old data and install" });
+  await expect(go).toBeDisabled(); // never the default
+  await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
+  await w.locator('[data-k="erase-ok"]').check();
+  await go.click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Dipole v", { timeout: 90_000 });
   const rs = results();
-  expect(rs.length).toBe(2); // the reader, then Ferrite
-  expect(rs[0].reader).toBe(true);
-  expect(rs[1].reader).toBe(false);
-  expect(rs[1].errors).toEqual([]);
+  expect(rs.map((r: { reader: boolean; restorer: boolean }) => (r.reader ? "reader" : r.restorer ? "restorer" : "ferrite"))).toEqual(["reader", "restorer", "ferrite"]);
+  for (const r of rs) expect(r.errors).toEqual([]);
+  const rr = restoreResult();
+  expect(rr.errors).toEqual([]);
+  expect(rr.equal).toBe(true); // Dipole's ranges erased, everything else as it was
+  expect(rr.cal_untouched).toBe(true);
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
-  expect(log).toContain("install: the cable handed to Update");
+  expect(log).toContain("install: clean start: Dipole sent");
+});
+
+/** console#177: the old Dipole data the clean install clears is read from the backup first (Dipole's own record
+ *  code, CRCs checked; a layout 2 chip through migration): one line of what was found, Save as codeplug (Console's
+ *  usual .ferrite), and after the install the same offer with Put it back on the radio. */
+test("install: old Dipole data in the backup is recovered, saved as a codeplug and offered back after the install", async ({ page }) => {
+  const flash = chip();
+  readFileSync(new URL("./fixtures/layout2-chip.bin", import.meta.url)).copy(flash, 0x02c000); // layout 2's data, its header first
+  const flashPath = join(dir(), "flash-recover.bin");
+  writeFileSync(flashPath, flash);
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await backUp(page);
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  const rec = w.locator('[data-k="leftover"] [data-k="recovered"]');
+  await expect(rec.locator('[data-k="recovered-found"]')).toHaveText(
+    "Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts. Console can put it back after the install.",
+  );
+  await expect(rec.locator('[data-k="recovered-notes"]')).toContainText("Zone 5 had no name (deleted on the radio): it's named Zone 5 now.");
+  const [dl] = await Promise.all([page.waitForEvent("download"), rec.getByRole("button", { name: "Save as codeplug…" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^radio-recovered-\d{8}-\d{4}\.ferrite$/);
+  const files = await readZip(new Uint8Array(readFileSync(await dl.path())));
+  const m = JSON.parse(new TextDecoder().decode(files.get("manifest.json")!));
+  expect(m.parts).toEqual(["channels", "settings", "contacts"]);
+  const ch = JSON.parse(new TextDecoder().decode(files.get("channels.json")!));
+  expect([ch.channels.length, ch.zones.length]).toEqual([1000, 7]);
+  const ct = JSON.parse(new TextDecoder().decode(files.get("contacts.json")!));
+  expect(ct.contacts.map((c: { call: string }) => c.call)).toEqual(["VA7XYZ-9", "VE7AAA", "VE7ABC"]);
+  const st = JSON.parse(new TextDecoder().decode(files.get("settings.json")!));
+  expect(st.format).toBe("ferrite-console-settings");
+  await expect(rec.locator('[data-k="recovered-note"]')).toContainText("channels (1000) and zones (7), settings, contacts (3)");
+  await w.locator('[data-k="erase-ok"]').check();
+  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Dipole v", { timeout: 90_000 });
+  const done = w.locator('[data-k="recovered"]');
+  await expect(done.locator('[data-k="recovered-found"]')).toHaveText("Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts.");
+  await expect(done.getByRole("button", { name: "Save as codeplug…" })).toBeVisible();
+  const back = done.getByRole("button", { name: "Put it back on the radio" });
+  await expect(back).toBeVisible();
+  // Connected as usual after the install: Channels opens with the usual write (a fresh read, the changes, confirm)
+  await expect(back).toBeEnabled({ timeout: 30_000 });
+  await back.click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/channels$/);
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("backup: old Dipole data: layout 2, 1000 channels, 7 zones, settings yes, 3 contacts");
+});
+
+/** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Dipole: behind a barrier (a codeplug offered
+ *  first, a tick, "Erase everything and reinstall", never the default), then the clean install: backup and save as
+ *  ever, Dipole's data ranges erased by the restorer, Dipole sent, the radio set up as new. */
+test("install: Start fresh on a Dipole radio waits for its tick, then erases Dipole's data and reinstalls", async ({ page }) => {
+  const flashPath = join(dir(), "flash-fresh.bin");
+  writeFileSync(flashPath, withDipoleHeader(chip()));
+  setMode({ flash: flashPath, no_hello: false });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const fresh = w.locator('[data-k="start-fresh"]');
+  await fresh.locator("summary").click();
+  await expect(fresh).toContainText("This erases every channel, zone, setting, contact and message on the radio");
+  await expect(fresh.getByRole("button", { name: "Save a codeplug first" })).toBeVisible();
+  const go = fresh.getByRole("button", { name: "Erase everything and reinstall" });
+  await expect(go).toBeDisabled(); // the barrier
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false);
+  await w.locator('[data-k="fresh-ok"]').check();
+  await go.click();
+  await backUp(page);
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  const left = w.locator('[data-k="leftover"]');
+  await expect(left).toContainText("Start fresh: everything on the radio will be erased");
+  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Dipole v", { timeout: 90_000 });
+  const rs = results();
+  expect(rs.map((r: { reader: boolean; restorer: boolean }) => (r.reader ? "reader" : r.restorer ? "restorer" : "ferrite"))).toEqual(["reader", "restorer", "ferrite"]);
+  const rr = restoreResult();
+  expect(rr.errors).toEqual([]);
+  expect(rr.cal_untouched).toBe(true);
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("start fresh on Dipole");
+  expect(log).toContain("install: clean start: Dipole sent");
 });
 
 test("back to stock: the backup into Ferrite's ranges, never calibration or the update area, then the stock file (a renamed backup needs the radio's ID typed)", async ({ page }, info) => {
@@ -409,6 +697,34 @@ test("menu icons: the backup reads stock's tiles and keeps them for back to stoc
   expect(sha(Buffer.from(z.get("icons.bin")!))).toBe(sha(icons));
   expect(JSON.parse(new TextDecoder().decode(z.get("manifest.json")!)).icons.sha256).toBe(sha(icons));
 
+});
+
+test("SSB from the radio: a run of patch records that isn't the known patch isn't taken; Install goes on without SSB, no file asked for", async ({ page }) => {
+  // INST-10.1 (console#41): the backup reads stock's image window (mdump 0x08024000 98304) for the patch. The fake's
+  // window holds synthetic records (never the real patch), so its hash isn't the known one: not taken, and said.
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  const win = Buffer.alloc(98_304);
+  let s = 41;
+  for (let i = 0; i < win.length; i++) win[i] = (s = (s * 1103515245 + 12345) >>> 0) >>> 24;
+  for (let r = 0; r < 1200; r++) win[0x7ac4 + 8 * r] = r % 64 ? 0x16 : 0x15;
+  win[0x7ac4 - 8] = 0;
+  win[0x7ac4 + 8 * 1200] = 0;
+  const winPath = join(dir(), "ssb-window.bin");
+  writeFileSync(winPath, win);
+  setMode({ flash: flashPath, ssb_window: winPath });
+  await serveRelease(page);
+  await open(page);
+  await backUp(page);
+  const b = wizard(page);
+  const [dl] = await Promise.all([page.waitForEvent("download"), b.getByRole("button", { name: "Save the backup…" }).click()]);
+  const z = await readZip(readFileSync(await dl.path()));
+  expect(JSON.parse(new TextDecoder().decode(z.get("manifest.json")!)).ssb).toBeNull(); // only a known patch is noted
+  await b.getByRole("button", { name: "I have saved it" }).click();
+  await expect(step(page)).toHaveText("Install");
+  await expect(b.locator('[data-k="ssb"]')).toContainText("No SSB patch found on the radio");
+  await expect(b.locator('[data-k="ssb"]')).toContainText("Firmware › Add SSB");
+  await expect(b.getByLabel("Stock firmware file")).toHaveCount(0); // decision 457: no file asked for
 });
 
 test("menu icons: the marker's `dump: end` in a later read doesn't end the icon read", async ({ page }) => {

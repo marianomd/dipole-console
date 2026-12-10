@@ -15,10 +15,12 @@
     onselect,
     onopen,
     dragFrom,
+    movable = true,
     ongrab,
     onletgo,
     ondropon,
     onstep,
+    onmenu,
   }: {
     c: Channel;
     zones: Zone[];
@@ -30,12 +32,16 @@
     onopen: () => void;
     /** The channel being dragged (by number), or null. */
     dragFrom: number | null;
+    /** The list is in number order, so a channel can be dragged or stepped to another number (console#120). */
+    movable?: boolean;
     ongrab: () => void;
     onletgo: () => void;
     /** The dragged channel dropped on this row: it takes this row's number. */
     ondropon: () => void;
     /** ↑ ↓ on the handle: one place up or down the table as shown. */
     onstep: (dir: -1 | 1) => void;
+    /** The row's menu (insert above or below, move to…, delete) at a point: right-click, or the ⋯ button. */
+    onmenu: (x: number, y: number) => void;
   } = $props();
 
   /** Our own drag type, so a field in the row never takes the drop as text. */
@@ -108,6 +114,11 @@
   ondragover={dragOver}
   ondragleave={() => (over = false)}
   ondrop={drop}
+  oncontextmenu={(e) => {
+    if ((e.target as HTMLElement).closest("input:not([type=checkbox]), select")) return; // a field's own menu (paste)
+    e.preventDefault();
+    onmenu(e.clientX, e.clientY);
+  }}
 >
   <td class="pick sticky">
     <input
@@ -120,7 +131,7 @@
   <td class="num sticky2">
     <button
       class="grip"
-      draggable="true"
+      draggable={movable}
       ondragstart={grab}
       ondragend={() => {
         over = false;
@@ -128,7 +139,7 @@
       }}
       onkeydown={key}
       aria-label={`Move channel ${c.number}: drag, or ↑ ↓`}
-      title="Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓">⠿</button
+      title={movable ? "Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓" : "Sorted for viewing: sort by number to move channels"}>⠿</button
     >
     <button class="open" onclick={onopen} aria-label={`Details for channel ${c.number}`} title="All of this channel's fields">{c.number}</button>
   </td>
@@ -165,6 +176,16 @@
   <td class="ck"><input type="checkbox" checked={c.skip} onchange={(e) => set("skip", e.currentTarget.checked)} aria-label="Scan skip" /></td>
   <td class="act">
     {#if problem}<span class="warn" title={problem} aria-label={`Problem: ${problem}`}>!</span>{/if}
+    <button
+      class="more"
+      aria-haspopup="menu"
+      aria-label={`More for channel ${c.number}: insert above or below, move to…`}
+      title="Insert a channel above or below, move to a number… (or right-click the row)"
+      onclick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        onmenu(r.left, r.bottom);
+      }}>⋯</button
+    >
   </td>
 </tr>
 {#if problem}

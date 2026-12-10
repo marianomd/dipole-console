@@ -6,16 +6,16 @@
 // the file goes through the native save dialog (the shell's `save_file`); in a browser it downloads.
 import { dipole, readCustom } from "./dipole.svelte";
 import { backup as customBackup } from "./dipole";
-import { saveAs } from "./download";
+import { saveAs, saveLine } from "./download";
 import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
 import { channels, type ChannelsFile } from "./channels.svelte";
-import { buildCodeplug, codeplugName, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
+import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
 import { lists, type ListKey } from "./lists.svelte";
 import { contacts } from "./contacts.svelte";
-import { radio } from "./radio.svelte";
+import { partRadio, radio } from "./radio.svelte";
+import type { Kept } from "./prewrite";
 import { settings } from "./settings.svelte";
-import { isTauri } from "./transport/native";
 
 declare const __CONSOLE_VERSION__: string;
 export const CONSOLE_VERSION = typeof __CONSOLE_VERSION__ === "string" ? __CONSOLE_VERSION__ : "dev";
@@ -25,18 +25,6 @@ function radioMeta(): RadioMeta {
   const i = radio.info;
   if (!i) return {};
   return { callsign: i.callsign || undefined, firmware: i.firmware || undefined, build: i.build?.name || undefined };
-}
-
-/** The parts' own `radio` block, as their single-part saves write it but without the unique ID (codeplugs get
- *  shared; the manifest's fingerprint stands for it). */
-function partRadio(): Record<string, string> {
-  const i = radio.info;
-  const m: Record<string, string> = { connection: radio.label };
-  if (i) {
-    m.firmware = i.firmware;
-    m.callsign = i.callsign;
-  }
-  return m;
 }
 
 /** Every part the pages hold now: the edited tables and records, unwritten changes included. */
@@ -57,51 +45,103 @@ export function gather(saved: string): Parts {
     parts.contacts = contactsJson([...byCall.values()].sort((a, b) => a.call.localeCompare(b.call)), saved, r);
   }
   // The owner's lists (LINK-54 – LINK-56): when read or opened, with their unwritten changes.
-  for (const k of ["quick", "waypoints", "dtmf"] as const) if (lists[k].any) parts[k] = lists[k].text(saved, r);
+  for (const k of ["quick", "waypoints", "dtmf", "pager"] as const) if (lists[k].any) parts[k] = lists[k].text(saved, r);
   if (dipole.value) parts.dipole = dipole.text()!;
   return parts;
 }
 
-/** The file to disk: the desktop app's save dialog (null when cancelled) or a browser download. The name it went as. */
+/** The file to disk: the desktop app's save dialog, Chrome's, or a browser download (download.ts). */
 export const saveBlob = saveAs;
 
-/** Parts as a .ferrite file, saved: the notice's text ("" when the save dialog was cancelled). */
-export async function saveParts(parts: Parts, what = "Saved"): Promise<string> {
+/** The .ferrite's file type for the browser's save dialog. */
+const FERRITE_TYPE = "application/zip";
+
+/** Parts as a .ferrite file, saved: the notice's text (download.ts `saveLine`: saved, saving, or not saved). `parts`
+ *  may be a function (a radio read): the save dialog then opens first, from the click (Chrome refuses it after a long
+ *  await), and the read runs once a place is picked; a cancel reads nothing. Throws when the read fails. */
+export async function saveParts(parts: Parts | (() => Promise<Parts>), what = "Saved", part?: string, at = new Date()): Promise<string> {
   const meta = radioMeta();
   const uid = radio.info?.uid;
-  const m = manifest(parts, meta, CONSOLE_VERSION, new Date(), uid ? await fingerprint(new Uint8Array(uid)) : undefined);
-  if (!m.parts.length) throw new Error("Nothing to save yet: read the radio or open a file first.");
-  const name = await saveBlob(codeplugName(meta.callsign), await buildCodeplug(parts, m));
-  return name ? `${what} ${list(m.parts, parts)} as ${name}${isTauri() ? "" : " (your downloads)"}.` : "";
+  if (typeof parts !== "function" && !Object.keys(parts).length) throw new Error("Nothing to save yet: read the radio or open a file first.");
+  let listed = "";
+  const r = await saveBlob(
+    codeplugName(meta.callsign, at, part),
+    async () => {
+      const p = typeof parts === "function" ? await parts() : parts;
+      const m = manifest(p, meta, CONSOLE_VERSION, new Date(), uid ? await fingerprint(new Uint8Array(uid)) : undefined);
+      if (!m.parts.length) throw new Error("Nothing to save yet: read the radio or open a file first.");
+      listed = list(m.parts, p);
+      return buildCodeplug(p, m);
+    },
+    { type: FERRITE_TYPE },
+  );
+  return saveLine(r, what, listed);
 }
 
 /** Save as…: everything Console holds, as one .ferrite. */
 export const saveCodeplug = () => saveParts(gather(new Date().toISOString()));
 
 /** Back up radio…: a fresh read of one page's part (the table and editors are left alone), as a .ferrite holding
- *  only that part. The notice's text ("" when the save dialog was cancelled). */
-export async function backUp(part: "channels" | "settings" | "aprs" | ListKey): Promise<string> {
-  const saved = new Date().toISOString();
-  const r = partRadio();
-  let text: string;
-  if (part === "channels") {
-    const { set, presets } = await channels.readRadio();
-    text = backupFile(set, saved, r);
-    // The range presets are read with the channels, so they go with them.
-    if (presets) return saveParts({ channels: text, presets: presetsFile(presets, saved, r) }, "Backed up");
-  } else if (part === "settings") {
-    const { record, extras } = await settings.readRadio();
-    text = settingsCodeplugPart(record, extras, saved, r);
-    const custom = await readCustom();
-    if (custom) return saveParts({ settings: text, dipole: customBackup(custom) }, "Backed up");
-  } else if (part === "quick" || part === "waypoints" || part === "dtmf") {
-    const l = lists[part];
-    text = l.fileText(await l.readRadio(), saved, r);
-  } else {
-    const { record, extras } = await aprsSettings.readRadio();
-    text = aprsBackup(aprsSettings.settingsRec, record, extras, saved, r);
+ *  only that part. The notice's text. The save dialog (where there is one) comes first, the read after. */
+export function backUp(part: "channels" | "settings" | "aprs" | ListKey): Promise<string> {
+  return saveParts(
+    async () => {
+      const saved = new Date().toISOString();
+      const r = partRadio();
+      if (part === "channels") {
+        const { set, presets } = await channels.readRadio();
+        // The range presets are read with the channels, so they go with them.
+        return presets ? { channels: backupFile(set, saved, r), presets: presetsFile(presets, saved, r) } : { channels: backupFile(set, saved, r) };
+      }
+      if (part === "settings") {
+        const { record, extras } = await settings.readRadio();
+        const custom = await readCustom();
+        return { settings: settingsCodeplugPart(record, extras, saved, r), ...(custom ? { dipole: customBackup(custom) } : {}) };
+      }
+      if (part === "quick" || part === "waypoints" || part === "dtmf" || part === "pager") {
+        const l = lists[part];
+        return { [part]: await l.backupText(saved, r) };
+      }
+      const { record, extras } = await aprsSettings.readRadio();
+      return { aprs: aprsBackup(aprsSettings.settingsRec, record, extras, saved, r) };
+    },
+    "Backed up",
+    part,
+  );
+}
+
+/** LINK-21.2: a write's kept read (prewrite.ts) as a .ferrite, named as Back up names it, dated when it was read.
+ *  The notice's text. */
+export function saveKept(k: Kept): Promise<string> {
+  return saveParts(k.parts, "Saved the backup of", k.kind, k.at);
+}
+
+/** LINK-21.2: Put the radio back: the write's kept read into its page as unwritten changes (as Open… loads a file),
+ *  then that page's Write (a fresh read, the diff, the write on confirm). "" when started, else why not. */
+export async function putBack(k: Kept): Promise<string> {
+  await loadCore();
+  const from = `the backup read at ${k.at.toLocaleTimeString()}`;
+  for (const p of Object.keys(k.parts) as Part[]) {
+    const why = loadPart(p, k.parts[p]!, from);
+    if (why) return why;
   }
-  return saveParts({ [part]: text }, "Backed up");
+  if (k.kind === "channels") await channels.startWrite();
+  else if (k.kind === "settings") await settings.startWrite();
+  else if (k.kind === "aprs") await aprsSettings.startWrite();
+  else await lists[k.kind].startWrite();
+  return "";
+}
+
+/** console#177: parts (Install's recovered data) into their pages as unwritten changes, as Open… loads a file; each
+ *  page's Write then puts them on the radio, every record built again from them. "" when loaded, else why not. */
+export async function loadParts(parts: Parts, from: string): Promise<string> {
+  await loadCore();
+  for (const p of PARTS) {
+    if (parts[p] === undefined) continue;
+    const why = loadPart(p, parts[p]!, from);
+    if (why) return why;
+  }
+  return "";
 }
 
 const PART_NAME: Record<Part, string> = {
@@ -114,6 +154,7 @@ const PART_NAME: Record<Part, string> = {
   waypoints: "waypoints",
   dtmf: "DTMF memories",
   dipole: "Dipole settings",
+  pager: "pager names",
 };
 
 function list(order: readonly Part[], parts: Parts): string {
@@ -175,6 +216,7 @@ function loadPart(p: Part, text: string, from: string): string {
     case "quick":
     case "waypoints":
     case "dtmf":
+    case "pager":
       return lists[p].loadFile(text, from) ? "" : lists[p].error;
   }
 }
@@ -184,6 +226,7 @@ function partOf(text: string): Part | null {
   try {
     const f = JSON.parse(text)?.format;
     if (f === "dipole-custom-settings") return "dipole";
+    if (f === "ferrite-console-pager-names") return "pager";
     return f === "ferrite-console-channels"
       ? "channels"
       : f === "ferrite-console-settings"
@@ -207,6 +250,35 @@ function partOf(text: string): Part | null {
 }
 
 export type Opened = { notice: string; parts: Part[]; failed: string[] };
+
+/** Back up everything (console#101): a fresh read of every part the radio gives over the link (channels and zones
+ *  with the range presets, settings, APRS settings, quick messages, waypoints, DTMF memories) into one .ferrite; the
+ *  pages are left alone. A list the radio's firmware doesn't serve is left out. */
+export function backUpAll(): Promise<string> {
+  return saveParts(
+    async () => {
+      const saved = new Date().toISOString();
+      const r = partRadio();
+      const parts: Parts = {};
+      const { set, presets } = await channels.readRadio();
+      parts.channels = backupFile(set, saved, r);
+      if (presets) parts.presets = presetsFile(presets, saved, r);
+      const s = await settings.readRadio();
+      const custom = await readCustom();
+      if (custom) parts.dipole = customBackup(custom);
+      parts.settings = settingsCodeplugPart(s.record, s.extras, saved, r);
+      const a = await aprsSettings.readRadio();
+      parts.aprs = aprsBackup(aprsSettings.settingsRec, a.record, a.extras, saved, r);
+      for (const k of ["quick", "waypoints", "dtmf", "pager"] as const) {
+        const l = lists[k];
+        if (l.supported) parts[k] = await l.backupText(saved, r);
+      }
+      return parts;
+    },
+    "Backed up",
+    "full",
+  );
+}
 
 /** Open…: a .ferrite (every part it holds) or an older single-part JSON backup, into the pages. Throws (a reason to
  *  show) when the file is none of those, damaged, or newer than this Console reads. */
