@@ -1,5 +1,11 @@
 # Notes for AI coding assistants
 
+## Dipole release notes
+
+The owner's Dipole releases lead with Dipole's own user-facing features and fixes. Below them, name the
+Ferrite release included and any deliberately omitted or replaced changes with their reasons. Follow the
+firmware checkout's `.github/RELEASE_TEMPLATE.md` and keep the Console and firmware version numbers aligned.
+
 If someone asks you to fix, change or add something in Ferrite Console, please help them send it back to the project, not keep it in a fork.
 
 ## Contribute upstream, don't fork
