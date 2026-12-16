@@ -25,7 +25,9 @@
 //!   [`name_uid`]) and in the browser's own record; calibration alone can't tell two radios apart (it can be the
 //!   factory's same data on both), so its CRC is only a check against a blank or damaged file.
 
-use crate::firmware::{self, check_image, pack, unpack, Update, APP_BASE, APP_MAX, BOOT_MAX, FERRITE_MARK};
+use crate::firmware::{self, check_image, pack, unpack, Update, APP_BASE, APP_MAX, BOOT_MAX};
+#[cfg(test)]
+use crate::firmware::FERRITE_MARK;
 use ferrite_core::layout::{CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
 use ferrite_store::store::{HEADER_MAGIC, MARK_LEN, MARK_MAGIC};
 use ferrite_core::sha256::sha256;
@@ -663,7 +665,7 @@ fn image_check(btf: &[u8], limit: usize, want: impl Fn(&[u8]) -> Option<String>)
 /// A reader image (ferrite's or hwtest's): its own mark, never Ferrite, below the stock marker sector.
 pub fn check_reader(btf: &[u8]) -> ImageCheck {
     image_check(btf, APP_MAX, |img| {
-        (!find(img, READER_MARK) || find(img, FERRITE_MARK))
+        (!find(img, READER_MARK) || firmware::is_ferrite(img))
             .then(|| "not the reader image (no fdump command in it)".into())
     })
     .0
@@ -672,7 +674,7 @@ pub fn check_reader(btf: &[u8]) -> ImageCheck {
 /// The restorer image (BACKUP-13): its own mark, never Ferrite or the reader, below the stock marker sector.
 pub fn check_restorer(btf: &[u8]) -> ImageCheck {
     image_check(btf, APP_MAX, |img| {
-        (!find(img, RESTORER_MARK) || find(img, FERRITE_MARK) || find(img, READER_MARK))
+        (!find(img, RESTORER_MARK) || firmware::is_ferrite(img) || find(img, READER_MARK))
             .then(|| "not the restorer image".into())
     })
     .0
@@ -696,7 +698,7 @@ pub fn reader_has_fdumpz(btf: &[u8]) -> bool {
 /// A stock `.BTF` for the way back: the bootloader's own limit, and not Ferrite or the reader.
 pub fn check_stock(btf: &[u8]) -> ImageCheck {
     image_check(btf, BOOT_MAX, |img| {
-        if find(img, FERRITE_MARK) {
+        if firmware::is_ferrite(img) {
             Some("this is a custom firmware image, not stock firmware".into())
         } else if find(img, READER_MARK) {
             Some("this is the reader image, not stock firmware".into())
@@ -898,7 +900,7 @@ pub fn ferrite_update(btf: &[u8], patch: Option<&[u8]>) -> Result<(Update, Optio
     let Some(patch) = patch else { return Ok((Update::raw(btf.to_vec()), None)) };
     let img = unpack(btf).map_err(|e| vec![e])?.0;
     let (img, at) = ssb_bundle(&img, patch);
-    if img.len() > APP_MAX {
+    if img.len() > firmware::FERRITE_MAX {
         return Err(vec!["the image and the SSB patch together don't fit below the stock marker sector".into()]);
     }
     Ok((Update::raw(pack(&img)), Some(APP_BASE + at as u32)))
@@ -1423,6 +1425,19 @@ mod tests {
         assert!(ssb_extract(&pack(&image(50_000, b"x")), true).is_none(), "no patch in it");
     }
 
+    /// ferrite#523: the image with the SSB patch bundled must still end below stock's marker sector (948 KB).
+    #[test]
+    fn ssb_bundle_stops_at_948_kb() {
+        let patch = [0x15u8; 8 * 600];
+        let fits = (firmware::FERRITE_MAX - ferrite_core::ssb::HEADER - patch.len()) / 1024 * 1024;
+        let (u, _) = ferrite_update(&pack(&image(fits, FERRITE_MARK)), Some(&patch)).unwrap();
+        assert!(unpack(u.data()).unwrap().0.len() <= firmware::FERRITE_MAX);
+        let Err(over) = ferrite_update(&pack(&image(fits + 1024, FERRITE_MARK)), Some(&patch)) else {
+            panic!("an SSB bundle past 948 KB was taken")
+        };
+        assert!(over[0].contains("stock marker sector"), "{over:?}");
+    }
+
     /// A fake stock code window (random bytes, which never hold a 500-record run) with a synthetic patch-record run
     /// (no Radtel bytes) at `at`, or none; and the patch.
     fn fake_mcu(at: Option<usize>, seed: u64) -> (Vec<u8>, Vec<u8>) {
@@ -1562,7 +1577,7 @@ mod tests {
         if let Ok(b) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ferrite/target/ferrite-tx.btf")) {
             assert!(!check_reader(&b).problems.is_empty());
             let (u, at) = ferrite_update(&b, Some(&[0x15; 8 * 600])).unwrap();
-            assert!(at.is_some() && unpack(u.data()).unwrap().0.len() <= APP_MAX);
+            assert!(at.is_some() && unpack(u.data()).unwrap().0.len() <= firmware::FERRITE_MAX);
         }
     }
 
