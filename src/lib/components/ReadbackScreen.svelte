@@ -25,7 +25,13 @@
   const bar = $derived(ui.bar);
   const title = $derived(ui.screen?.title || (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) || "");
   const clock = $derived(s(bar.clock) === "-" || !bar.clock ? s(bar.call) : s(bar.clock) + (n(bar.utc) === 1 ? "Z" : ""));
-  const battery = $derived(n(bar.battery));
+  const battery = $derived(Math.max(0, Math.min(100, n(bar.battery))));
+  const batteryPixels = $derived(battery === 100 ? 13 : battery === 0 ? 0 : Math.max(1, Math.min(12, Math.floor((battery * 13 + 50) / 100))));
+  // The firmware omits its optional charge label when the right-side status marks need the space.
+  const batteryPercentVisible = $derived(
+    (n(bar.bt_on) || n(bar.bt) ? 16 : 0) + (bar.gps && bar.gps !== "off" ? 17 : 0)
+    + (n(bar.dry) ? 25 : 0) + (n(bar.lpm) ? 25 : 0) + (n(bar.sat) ? 20 : 0) <= 53,
+  );
   const dark = $derived(n(ui.state.dark) === 1);
   const cards = $derived(ui.cards);
   const hasCards = $derived(cards.length > 0);
@@ -64,6 +70,7 @@
   const FONTS: [number, number, string][] = [
     [12, 500, "mono"], [12, 700, "mono"], [15, 700, "mono"], [22, 700, "mono"], [26, 700, "mono"],
     [17, 700, "digits"], [26, 700, "digits"], [28, 700, "digits"], [46, 700, "digits"], [40, 600, "brand"],
+    [9, 700, "mono"],
   ];
   const family = (f: string) =>
     f === "digits" ? '"Dipole Mono Tight", "JetBrains Mono", monospace' : f === "brand" ? '"Barlow Semi Condensed", sans-serif' : '"JetBrains Mono", monospace';
@@ -195,8 +202,9 @@
       {#if n(bar.inbox)}<span title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
       {#if bar.gps && bar.gps !== "off"}<span class:dim={bar.gps !== "fix"} title="GPS {bar.gps}">⌖</span>{/if}
       {#if n(bar.bt_on)}<span class="bt" class:on={n(bar.bt) === 1} title={n(bar.bt) ? "Bluetooth connected" : "Bluetooth on"}>ᛒ</span>{/if}
-      <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
-        <span class="fill" style:width={`${Math.max(0, Math.min(100, battery))}%`}></span>
+      {#if batteryPercentVisible}<span class="battery-pct" class:low={battery <= 30}>{battery}%</span>{/if}
+      <span class="batt" class:low={battery <= 30} class:amber={battery > 30 && battery <= 80} title={`Battery ${battery}%`}>
+        <span class="fill" style:width={`${batteryPixels}px`}></span>
       </span>
     </span>
   </div>
@@ -430,28 +438,40 @@
     border-radius: 2px;
     padding: 0 2px;
   }
+  .battery-pct {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--sub);
+  }
+  .battery-pct.low { color: var(--red); }
   .batt {
     position: relative;
-    width: 18px;
-    height: 9px;
-    border: 1px solid var(--text);
-    border-radius: 2px;
+    width: 17px;
+    height: 10px;
+    flex: 0 0 17px;
+    box-sizing: border-box;
+    border: 1px solid var(--sub);
+    border-radius: 1px;
     padding: 1px;
     display: inline-flex;
   }
+  .batt.low { border-color: var(--red); }
   .batt::after {
     content: "";
     position: absolute;
     right: -3px;
     top: 2px;
     width: 2px;
-    height: 3px;
-    background: var(--text);
+    height: 4px;
+    background: var(--sub);
   }
   .batt .fill {
     background: var(--green);
     height: 100%;
   }
+  .batt.amber .fill { background: var(--amber); }
+  .batt.low::after { background: var(--red); }
   .batt.low .fill {
     background: var(--red);
   }
