@@ -6,6 +6,11 @@ The owner's Dipole releases lead with Dipole's own user-facing features and fixe
 Ferrite release included and any deliberately omitted or replaced changes with their reasons. Follow the
 firmware checkout's `.github/RELEASE_TEMPLATE.md` and keep the Console and firmware version numbers aligned.
 
+List only changes introduced since the previous Dipole release. Keeping existing features is assumed and
+required; do not repeat them in preservation/reassurance bullets or copy the firmware's feature catalogue.
+Keep upstream omissions/replacements concise and specific to the current integration. The complete feature
+overview belongs in the README/user guide.
+
 If someone asks you to fix, change or add something in Ferrite Console, please help them send it back to the project, not keep it in a fork.
 
 ## Contribute upstream, don't fork
