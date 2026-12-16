@@ -29,8 +29,9 @@
   const batteryPixels = $derived(battery === 100 ? 13 : battery === 0 ? 0 : Math.max(1, Math.min(12, Math.floor((battery * 13 + 50) / 100))));
   // The firmware omits its optional charge label when the right-side status marks need the space.
   const batteryPercentVisible = $derived(
-    (n(bar.bt_on) || n(bar.bt) ? 16 : 0) + (bar.gps && bar.gps !== "off" ? 17 : 0)
-    + (n(bar.dry) ? 25 : 0) + (n(bar.lpm) ? 25 : 0) + (n(bar.sat) ? 20 : 0) <= 53,
+    (n(bar.bt_on) || n(bar.bt) ? (n(ui.state.theme) === 2 && n(bar.bt) ? 16 : 10) : 0)
+    + (bar.gps && bar.gps !== "off" ? 15 : 0) + (n(bar.dry) ? 24 : 0)
+    + (n(bar.lpm) ? 24 : 0) + (n(bar.sat) ? 17 : 0) + String(battery).length * 5 + 6 + 3 <= 75,
   );
   const dark = $derived(n(ui.state.dark) === 1);
   const cards = $derived(ui.cards);
@@ -402,7 +403,7 @@
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    padding: 0 5px;
+    padding: 0 6px;
     border-bottom: 1px solid var(--line);
     font-size: 11px;
   }
@@ -417,7 +418,7 @@
   }
   .icons {
     display: flex;
-    gap: 4px;
+    gap: 3px;
     justify-content: flex-end;
     align-items: center;
   }
