@@ -43,6 +43,30 @@ export function packHfStations(csv: string, season: string, sites: Sites = trans
     if (previous) { if (previous.site !== site) previous.site = null; }
     else { const row = {...v,site}; seen.set(key,row); records.push(row); }
   }
+  // Equal services keep disjoint calendars, sites and windows; only continuous overlap is redundant.
+  const groups = new Map<string, typeof records>();
+  for(const r of records) {
+    const key=JSON.stringify([r.f,r.name,r.lang,r.country,r.rule,r.dates,r.site]);
+    const rows=groups.get(key); if(rows) rows.push(r); else groups.set(key,[r]);
+  }
+  records.length=0;
+  const merged = new Map<string, typeof records[number]>();
+  for(const rows of groups.values()) {
+    rows.sort((a,b)=>a.a-b.a||a.b-b.b);
+    let current={...rows[0]},end=current.b+(current.b<=current.a?1440:0);
+    const keep=()=>{
+      const row={...current,b:end<=1440?end:end%1440};
+      const key=JSON.stringify({...row,site:null}),previous=merged.get(key);
+      if(previous) {if(previous.site!==row.site) previous.site=null;}
+      else {merged.set(key,row);records.push(row);}
+    };
+    for(const r of rows.slice(1)) {
+      const finish=r.b+(r.b<=r.a?1440:0);
+      if(r.a<=end&&Math.max(end,finish)-current.a<=1440) end=Math.max(end,finish);
+      else {keep();current={...r};end=finish;}
+    }
+    keep();
+  }
   records.sort((a, b) => a.f - b.f || a.a - b.a || a.b - b.b ||
     cmp(a.name, b.name) || cmp(a.lang, b.lang) || cmp(a.country, b.country) || cmp(a.rule, b.rule) || cmpDates(a.dates, b.dates));
   const tables: (string[] | number[])[] = [

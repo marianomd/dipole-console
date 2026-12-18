@@ -84,3 +84,23 @@ test("all utility categories and entries without a language are retained with mo
   const buzzer=packHfStations(header+"4625;0000-2400;;RUS;The Buzzer;;RUS;B2;1;;;\n","B26");
   assert.ok(new TextDecoder().decode(buzzer).includes("UVB-76 / The Buzzer\0"));
 });
+
+test("overlapping and adjacent programmes become one window, preserving overnight anchors and other frequencies",()=>{
+  const header="kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n";
+  const raw=header+[[6000,"2300-0100"],[6000,"2330-0200"],[6000,"2200-2300"],[6000,"1000-1100"],[7000,"2300-0100"]].map(([f,t])=>`${f};${t};;TST;Sample;E;Eu;;1;;;`).join("\n");
+  const b=packHfStations(raw,"B26"),v=new DataView(b.buffer),at=v.getUint32(24,true),rows:number[][]=[];
+  assert.equal(v.getUint16(6,true),3);
+  for(let i=0;i<3;i++) {const w=v.getBigUint64(64+i*8,true),p=at+Number(w&2047n)*3;rows.push([b[p]|b[p+1]<<8|b[p+2]<<16,Number(w>>11n&2047n),Number(w>>22n&2047n)]);}
+  assert.deepEqual(rows,[[600000,600,660],[600000,1320,120],[700000,1380,60]]);
+  const weekdays=header+"6000;2300-0100;Mo;TST;Sample;E;Eu;;1;;;\n6000;0000-0200;Mo;TST;Sample;E;Eu;;1;;;\n";
+  assert.equal(new DataView(packHfStations(weekdays,"B26").buffer).getUint16(6,true),2);
+});
+test("different programme languages, weekdays, validity dates, modes and transmitters remain distinct",()=>{
+  const header="kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n";
+  const base="6000;1000-1200;Mo;TST;Sample;E;Eu;a;1;;;\n";
+  for(const [lang,rule,site,kind,start,end] of [["E","Tu","a",1,"",""],["S","Mo","a",1,"",""],["E","USB","a",1,"",""],["E","Mo","a",6,"0111","3011"],["E","Mo","b",1,"",""]]){
+    const csv=header+base+`6000;1100-1300;${rule};TST;Sample;${lang};Eu;${site};${kind};${start};${end};\n`;
+    const b=packHfStations(csv,"B26",{"TST/a":[100000000,200000000],"TST/b":[110000000,200000000]});
+    assert.equal(new DataView(b.buffer).getUint16(6,true),2);
+  }
+});
