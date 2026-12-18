@@ -19,6 +19,8 @@ test("HF RF history is drawn over the readback at the LCD coordinates and clears
   expect(bounds!.x-screen!.x).toBeCloseTo(175,0);
   expect(bounds!.y-screen!.y).toBeCloseTo(57,0);
   await expect(graph.locator(".hf-rf-bar").nth(54)).toHaveCSS("height","22px");
+  await show(readback().replace('screen HfStations "HF stations"','screen Hf "HF mode"').replace('y=57','y=73'));
+  const radioBounds=await graph.boundingBox();expect(radioBounds!.y-screen!.y).toBeCloseTo(73,0);
   await show(readback("p",0));
   await expect(graph.locator(".hf-rf-bar").nth(54)).toHaveCSS("height","0px");
   await show('screen Home "Home" title="Home"\nbar battery=50\nt 8,45,100,16,0,ffff,-,"Home"\n');

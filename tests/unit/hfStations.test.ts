@@ -13,8 +13,8 @@ const csv = "kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n" 
 test("HF catalogue packs deduplicated rows and preserves UTC crossing midnight", () => {
   const b = packHfStations(csv, "B26"), v = new DataView(b.buffer);
   assert.equal(new TextDecoder().decode(b.slice(0, 4)), "HFBC");
-  assert.equal(v.getUint16(6, true), 2);
-  assert.equal(v.getUint16(8, true), 2);
+  assert.equal(v.getUint16(6, true), 3);
+  assert.equal(v.getUint16(8, true), 3);
   const row = v.getBigUint64(64, true);
   assert.equal(Number(row >> 11n & 2047n), 23 * 60);
   assert.equal(Number(row >> 22n & 2047n), 60);
@@ -37,9 +37,9 @@ test("suggested EiBi season follows both annual UTC changes", () => {
 
 test("season persistence excludes inactive entries and treats permanent dates as information", () => {
   const b = packHfStations(csv, "B26");
-  assert.equal(new DataView(b.buffer).getUint16(6, true), 2);
+  assert.equal(new DataView(b.buffer).getUint16(6, true), 3);
   const a = packHfStations(csv, "A27");
-  assert.equal(new DataView(a.buffer).getUint16(6, true), 3);
+  assert.equal(new DataView(a.buffer).getUint16(6, true), 4);
   const dated = packHfStations(csv.replaceAll(";;1;;;", ";;1;0109;3110;"), "B26");
   assert.deepEqual(dated, b, "permanent-service dates do not limit validity");
 });
@@ -71,4 +71,16 @@ test("a larger season keeps all programmes when only some optional coordinates f
   assert.equal(v.getUint16(6,true),7600);
   assert.ok(b.length+32<=0x18000);
   assert.ok(v.getUint16(b.length-8,true)>0&&v.getUint16(b.length-8,true)<7600);
+});
+
+test("all utility categories and entries without a language are retained with mode and weekdays",()=>{
+  const header="kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop;\n";
+  const raw=header+["","-CW","-HF","-TY","-TS","-MX"].map((c,i)=>`${4000+i};1000-1200;Mo,We;TST;Service ${i};${c};Eu;;1;;;`).join("\n");
+  const b=packHfStations(raw,"B26");
+  assert.equal(new DataView(b.buffer).getUint16(6,true),6);
+  assert.equal(b[4],2);
+  const pool=new TextDecoder().decode(b);
+  assert.ok(pool.includes("Mo,We|CW\0"));assert.ok(pool.includes("Mo,We|USB\0"));
+  const buzzer=packHfStations(header+"4625;0000-2400;;RUS;The Buzzer;;RUS;B2;1;;;\n","B26");
+  assert.ok(new TextDecoder().decode(buzzer).includes("UVB-76 / The Buzzer\0"));
 });

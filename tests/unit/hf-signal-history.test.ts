@@ -30,3 +30,8 @@ test("incomplete, malformed and out-of-screen snapshots are rejected",()=>{
     const u=frame();Object.assign(u.other[0].kv,patch);assert.equal(hfSignalHistory(u),null,JSON.stringify(patch));
   }
 });
+
+test("the Radio HF view uses the same RF samples at its own LCD position",()=>{
+  const u=frame();u.screen!.id="Hf";u.other[0].kv.y=73;
+  const h=hfSignalHistory(u)!;assert.equal(h.y,73);assert.deepEqual(h.columns.slice(-4),[0,10,22,11]);
+});

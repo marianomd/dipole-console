@@ -1,5 +1,8 @@
 /** EiBi season CSV -> the same compact, offline catalogue as tools/mkstations.py. */
 import transmitterSites from "../../../ferrite/assets/hf-transmitter-sites.json" with { type: "json" };
+import serviceHints from "../../../ferrite/assets/hf-station-services.json" with { type: "json" };
+const services: Record<string, {mode: string; name?: string; language?: string}> = serviceHints.services;
+
 type Sites = Readonly<Record<string, readonly number[]>>;
 
 export function hfSeason(now = new Date()): string {
@@ -18,14 +21,18 @@ export function packHfStations(csv: string, season: string, sites: Sites = trans
   for (const line of lines.slice(1)) {
     const r = line.split(";");
     const f = Math.round(Number(r[0]) * 100);
-    if (r.length < 11 || !Number.isFinite(f) || f < 160000 || f >= 3000000 || !r[5] || r[5].startsWith("-")) continue;
+    if (r.length < 11 || !Number.isFinite(f) || f < 160000 || f >= 3000000) continue;
     const persistence = Number(r[8] || 0) % 90;
     if (persistence === 8 || persistence === 4 && season[0] !== "B" || persistence === 5 && season[0] !== "A") continue;
     const times = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(r[1]);
     if (!times) continue;
     const a = Number(times[1]) * 60 + Number(times[2]), b = Number(times[3]) * 60 + Number(times[4]);
     if (a >= 1440 || b > 1440 || Number(times[2]) >= 60 || Number(times[4]) >= 60) continue;
-    const v = { f, a, b, name: ascii(r[4]), lang: ascii(r[5]), country: ascii(r[3]), rule: ascii(r[2]),
+    const hint = services[r[4]];
+    const mode = ["USB","LSB"].includes(r[2]) ? r[2] : hint?.mode
+      || (r[5] === "-CW" ? "CW" : ["-TY","-HF"].includes(r[5]) || r[4].includes("Fax") ? "USB" : "");
+    const rule = !mode || r[2] === mode ? r[2] : `${r[2]}|${mode}`;
+    const v = { f, a, b, name: ascii(hint?.name ?? r[4]), lang: ascii(hint?.language ?? r[5]), country: ascii(r[3]), rule: ascii(rule),
       dates: persistence === 6 ? [9, 10].map(i => Number(/^\d*/.exec(r[i])?.[0] || 0)).join(",") : "0,0" };
     const key = JSON.stringify(v), code = r[7].trim();
     const relay = code.startsWith("/") ? code.slice(1).split(/-(.*)/s) : null;
@@ -47,12 +54,15 @@ export function packHfStations(csv: string, season: string, sites: Sites = trans
   if (!records.length || records.length > 8192 || tables.some((t, i) => t.length > [2048, 512, 256, 128, 128, 256][i])) throw new Error("This season does not fit the radio's catalogue format.");
   const ids = tables.map(t => new Map(t.map((v, i) => [v, i] as [string | number, number])));
   const chunks: Uint8Array[] = [], pool: number[] = [], strings = new Map<string, number>();
-  const rows = new Uint8Array(records.length * 10), row = new DataView(rows.buffer);
+  const dateBits = Math.ceil(Math.log2(tables[5].length));
+  const rows = new Uint8Array(records.length * 8 + Math.ceil(records.length * dateBits / 8)), row = new DataView(rows.buffer);
   records.forEach((r, i) => {
     const word = BigInt(ids[0].get(r.f)!) | BigInt(r.a) << 11n | BigInt(r.b) << 22n |
       BigInt(ids[1].get(r.name)!) << 33n | BigInt(ids[2].get(r.lang)!) << 42n |
       BigInt(ids[3].get(r.country)!) << 50n | BigInt(ids[4].get(r.rule)!) << 57n;
-    row.setBigUint64(i * 10, word, true); row.setUint16(i * 10 + 8, ids[5].get(r.dates)!, true);
+    row.setBigUint64(i * 8, word, true);
+    const dates = ids[5].get(r.dates)!;
+    for(let bit=0;bit<dateBits;bit++) if(dates & 1<<bit) rows[records.length*8+((i*dateBits+bit)>>3)] |= 1<<((i*dateBits+bit)&7);
   });
   chunks.push(rows);
   const freqs = new Uint8Array(tables[0].length * 3);
@@ -95,7 +105,7 @@ export function packHfStations(csv: string, season: string, sites: Sites = trans
   const size = 64 + chunks.reduce((n, b) => n + b.length, 0);
   if (size + 32 > 0x18000 || pool.length > 65535) throw new Error("The catalogue exceeds its 96 KB flash region.");
   const out = new Uint8Array(size), h = new DataView(out.buffer);
-  out.set(new TextEncoder().encode("HFBC")); h.setUint16(4, 1, true); h.setUint16(6, records.length, true);
+  out.set(new TextEncoder().encode("HFBC")); h.setUint16(4, 2, true); h.setUint16(6, records.length, true);
   tables.forEach((t, i) => h.setUint16(8 + i * 2, t.length, true));
   let at = 64; chunks.forEach((b, i) => { if(i<8) h.setUint32(20 + i * 4, at, true); out.set(b, at); at += b.length; });
   out.set(new TextEncoder().encode(season), 52);

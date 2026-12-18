@@ -6,7 +6,7 @@ export type HfSignalHistory = {
 
 /** The radio's existing RF history, not a second sampler in Console. One complete line also fits BLE. */
 export function hfSignalHistory(ui:Ui):HfSignalHistory|null {
-  if(ui.screen?.id!=="HfStations")return null;
+  if(!["HfStations","Hf"].includes(ui.screen?.id ?? ""))return null;
   const line=ui.other.find(l=>l.kind==="hfrf");
   if(!line)return null;
   const k=line.kv;

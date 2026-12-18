@@ -34,6 +34,9 @@
       if (size < 64 || size > 0x18000 - 32 || (await link.dataCrc(0x0c8020, size)) >>> 0 !== crc) {
         throw new Error("The radio's catalogue is damaged. Install the complete Dipole update again.");
       }
+      if (v.getUint16(36, true) < 2) {
+        present = "Install matching Dipole firmware before importing the expanded catalogue."; build = ""; return;
+      }
       build = text(b.slice(8, 24));
       present = `${text(b.slice(84, 88))}: ${v.getUint16(38, true).toLocaleString()} schedule entries`;
     } catch (e) { present = ""; error = (e as Error).message; }
@@ -86,7 +89,7 @@
   {#if busy}<p role="status">{busy}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="note">Updates only the station database; the radio restarts afterwards. Firmware, memories and settings are kept. Requires the programming cable. Schedules are a guide, not confirmation of reception.</p>
-  <p class="note">Data: EiBi, Eike Bierwirth. The radio keeps the catalogue for offline use.</p>
+  <p class="note">Data: EiBi, Eike Bierwirth. The radio keeps the catalogue for offline use, including utility, time, numbers and Morse services. Use matching Dipole firmware for format 2 catalogues.</p>
   <p class="note">Transmitter coordinates are included where the bundled EiBi site reference identifies one location. Unknown or ambiguous sites remain unlocated. Radio distances use its existing Units setting.</p>
 </section>
 
