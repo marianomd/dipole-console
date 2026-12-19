@@ -1,22 +1,22 @@
 {
  "ferrite": {
-  "version": "v1.2.0",
-  "file": "dipole-ferrite-0916-b33395ee.ffw",
-  "sha256": "897550b044c7f3fcb625a53d2d44119beb1fa9d0fb9cbec0dfe730046dd61a6e",
-  "bytes": 1108304
+  "version": "v1.3.0",
+  "file": "dipole-1.3.0.ffw",
+  "sha256": "769b4a725344c990f0593490b198498cd739b2cf13f4c58e9bf9c8602aab9cf3",
+  "bytes": 1108290
  },
  "reader": {
-  "version": "dipole-reader v1.2.0",
+  "version": "dipole-reader v1.3.0",
   "file": "dipole-reader.btf",
-  "sha256": "9ee7d4badca83ff6264c20055a9f9c42b66c942f7de007cbb94ed3b3aafcd726",
+  "sha256": "387798c976c4c9ace31a388ae9d95c01892f9932c0e632fdd89a7f7cd79eca51",
   "bytes": 39936,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDJsPgdD5eusKKwIUMhUGx/eEE+AEOEZ2TgBKD9I3y00erCwZrB0/Z/kD7DvfrL6ksOTn3+p7B/aaWZu+FDF3XgE=\ntrusted comment: Dipole 1.2.0 development b33395ee dipole-reader\nQgiAkB7cnKfJkcLuqM7j05nkT5W4Z5b+g4nwsjgLgIevvnt7dRGONO3ZnnNzRziQfEJjopbhKzRfc0/eYAPFCA==\n"
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDA58S0HrcoPiOOCNyBEuJOCAQc6kexzqafp5jJuN+pWhDccP7+ahnpaJOtngj+XU3lfac3+wU03ugCdGaDiPEgg=\ntrusted comment: Dipole 1.3.0 47cc67d\nP3EINNF07re0PGCIm8HQh+5cG3tXgbOED02HJPoCJ7Q1IJ8g9jIF7H6K/Z8V8Fe76T5pQsvqdzig3YTYDF1rAw==\n"
  },
  "restorer": {
-  "version": "dipole-restorer v1.2.0",
+  "version": "dipole-restorer v1.3.0",
   "file": "dipole-restorer.btf",
-  "sha256": "7e0bc4c192d6b5219dea63cc2983ca10fefbf3f4b027ab0f366c7fb7d074d030",
+  "sha256": "f21d48c637f1d67f563cf1caf88eac081eb1ea27b5bdb2ba3a1d0b1113183502",
   "bytes": 31744,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDC6kLZCaIsoIgYyZxzv9aKgLC/uBASFCMKOIuyfPkO8g9FsxzVk81RnMdXeujztZU2ZF4klbMoEoEq0cinLM+ws=\ntrusted comment: Dipole 1.2.0 development b33395ee dipole-restorer\nC1w8MtsWNEge/hd8yKapcphN3/mEqc69XO7VFdZLvqgx8nZ4A6AsHLx1DeoZjT4CzcENsSEJB+RFXpWnJBMmBw==\n"
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDHcfbnlf5aaHzl6d7xVOBmmoFl9fXJwgRe4zSxDl3GQ/rHPD0cJhh9ZG62sjS6RrsvcAL/+DmfkLDVINKW14vgU=\ntrusted comment: Dipole 1.3.0 47cc67d\nqItdtmnLdRxbKSxnKoYlZOxfwcyyvTEcykEounywgyOO1ijt3yCVXRK348EdT5oDn6/X5nmB+WY0bDTE/p58Cg==\n"
  }
 }
