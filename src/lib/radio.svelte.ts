@@ -27,7 +27,7 @@ const POLL_GAP_MS = { cable: 150, bluetooth: 0, demo: 150 } as const;
 const FAILS_SHOWN = 2;
 /** A subscription is renewed this often (the radio drops it after 10 s without a frame: LINK-46). */
 const RENEW_MS = 5000;
-/** Live View by events: no update this long (the radio sends one at least every 5 s) asks for the whole state. */
+/** Live View by events: no accepted fragment this long asks for the whole state. */
 const UI_SILENT_MS = 12_000;
 /** The cable's readbacks failing in a row before the radio counts as gone (restarted: it speaks 115200 again). */
 const LOST_AFTER = 5;
@@ -491,9 +491,10 @@ class Radio {
       const r = this.live_.apply(p.subarray(1));
       this.liveUpdates = this.live_.updates();
       this.liveResyncs = this.live_.resyncs();
+      // A slow multipart screen can take longer than the watchdog; valid parts are progress too.
+      if (r === 0 || r === 1) this.lastUiAt = now;
       if (r === 0) {
         this.setUi(parseUi(this.live_.text()));
-        this.lastUiAt = now;
         this.fails = 0;
         const span = Math.max(1000, now - this.evLog[0][0]);
         this.liveRate = Math.round((this.evLog.reduce((n, e) => n + e[1], 0) * 1000) / span);
