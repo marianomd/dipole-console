@@ -62,23 +62,25 @@
     const name = String(radio.ui?.bcast?.[listen.slot]?.rds ?? "").trim().slice(0, 24);
     return ["Broadcast", mhz, name].filter(Boolean).join(" · ");
   });
-  // The scale picks itself (Alex, Oct 30: "dont let the user pick"): the largest of 2x, 1.5x and 1x that fits the room
-  // left under the toolbar, both ways; a smaller window (a phone) shrinks it below 1x. Drawn at 1.5x the radio is
-  // about 490 x 920 px with the keypad, the screen alone 256 x 336.
+  // Narrow screens use the available width and scroll vertically. Wider windows fit the radio's height too.
   let innerWidth = $state(1200);
   let innerHeight = $state(900);
   let area: HTMLElement | undefined = $state();
+  let stageWidth = $state(0);
+  let faceWidth = $state(490);
   let room = $state({ w: 800, h: 700 });
   $effect(() => {
     void innerWidth;
     void innerHeight;
     void showKeypad;
+    void stageWidth;
     if (!area) return;
     const r = area.getBoundingClientRect();
     // From the radio's left edge to the window's right (its own box only wraps the radio, so it never grows).
-    room = { w: Math.max(200, innerWidth - r.left - 24), h: Math.max(200, innerHeight - r.top - 16) };
+    room = { w: Math.max(200, stageWidth || innerWidth - r.left - 24), h: Math.max(200, innerHeight - r.top - 16) };
   });
   function fitIn(roomW: number, roomH: number) {
+    if (innerWidth <= 860) return showKeypad ? (1.5 * roomW) / Math.max(1, faceWidth) : Math.max(0.1, (roomW - 16) / 240);
     const [w, h] = showKeypad ? [490, 920] : [256, 336];
     const most = Math.min((1.5 * roomW) / w, (1.5 * roomH) / h);
     return [2, 1.5, 1].find((k) => k <= most) ?? Math.max(0.5, most);
@@ -297,7 +299,7 @@
     </form>
   {/if}
 
-  <div class="stage">
+  <div class="stage" bind:clientWidth={stageWidth}>
     <section class="radio" aria-label="The radio" bind:this={area}>
       {#snippet screen()}
         {#if radio.ui && connected}
@@ -321,7 +323,7 @@
       {/snippet}
       {#if showKeypad}
         <!-- The whole radio scales as one (keys and knob with the screen), drawn at 1.5x and zoomed to fit. -->
-        <div style:zoom={fit / 1.5}><RadioFace {screen} scale={1.5} disabled={!connected} {asleep} /></div>
+        <div class="face-fit" bind:clientWidth={faceWidth} style:zoom={fit / 1.5}><RadioFace {screen} scale={1.5} disabled={!connected} {asleep} /></div>
       {:else}
         <div class="bare" onwheel={wheel} title={asleep ? "The radio's screen is dark" : undefined} class:asleep style:width={`${240 * fit}px`} style:height={`${320 * fit}px`}>
           <div style:transform={`scale(${fit})`} style:transform-origin="0 0">{@render screen()}</div>
@@ -484,6 +486,10 @@
     flex: none;
     max-width: 100%;
     overflow-x: auto;
+  }
+  .face-fit {
+    display: inline-block;
+    vertical-align: top;
   }
   .idle {
     width: 240px;
