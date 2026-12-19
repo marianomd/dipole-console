@@ -6,6 +6,10 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
+**Web:** open [Dipole Console](https://marianomd.github.io/dipole-console/) in desktop Chrome or Edge.
+Connect by USB or Bluetooth; cable audio needs **Live View → High speed**, then **Listen**.
+The website follows the current development build; downloads below are the published release.
+
 **Dipole Console 1.2.0** includes **Dipole firmware 1.2.0**. Firmware and Console share one release version.
 
 **Windows:** download [Dipole Console 1.2.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.2.0/dipole-console-1.2.0-windows-x64.exe)
@@ -138,3 +142,11 @@ SmartBeacon presets and 70 cm frequencies. Channel sorting, zone/channel deletio
 long link streams, picture slots and radio-palette Live View follow the integrated firmware.
 Second-slot SSTV uploads require Dipole's read-only capability response; independent product version
 numbers are never used to authorise writing over an older radio's received-picture slot.
+
+## GitHub Pages deployment
+
+The public site is built from the Console revision and its exact `firmware-revision` pin. With the matching
+signed firmware bundle already prepared, set `VITE_BASE_PATH=/dipole-console/` and run `npm run build:app`.
+Publish only the resulting `dist/` files on `gh-pages`, with `.nojekyll` and no `CNAME`. Pages serves that branch's
+root. Keep development harnesses disabled. The web build carries the signed firmware matching its Console;
+it does not modify previously published release downloads.

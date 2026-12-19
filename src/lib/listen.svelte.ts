@@ -3,7 +3,7 @@
 // core, ferrite's own coder) go to an AudioWorklet that keeps a jitter buffer (`jitter.ts`) and steps them up to the
 // device's rate; a gap (a lost block, nothing heard) plays as silence.
 import { audioDecode, P, parseUi } from "./core";
-import { JITTER } from "./jitter";
+import { loadListenWorklet } from "./listen-worklet";
 import { audioCounts, Health } from "./listenHealth";
 import { RECORD_MAX_MS, WavRecorder, wavName } from "./wavrec";
 import { saveBlob } from "./codeplug.svelte";
@@ -26,30 +26,6 @@ const TICK_MS = 1000;
  *  else one short readback of its own) and the player's underruns. */
 const HEALTH_MS = 3000;
 
-const WORKLET = `${JITTER}
-class Rx extends AudioWorkletProcessor {
-  constructor(o) {
-    super();
-    const p = o.processorOptions;
-    this.j = new Jitter(p.rate, sampleRate, p.start, p.cap, Math.round((sampleRate * p.stopMs) / 1000));
-    this.port.onmessage = (e) => this.j.push(e.data);
-    this.told = 0;
-    this.calls = 0;
-  }
-  process(_in, out) {
-    const o = out[0][0];
-    this.j.pull(o);
-    if (++this.calls >= 200 && this.j.gaps !== this.told) {
-      this.calls = 0;
-      this.told = this.j.gaps;
-      this.port.postMessage(this.told);
-    }
-    for (let c = 1; c < out[0].length; c++) out[0][c].set(o);
-    return true;
-  }
-}
-registerProcessor("ferrite-rx", Rx);
-`;
 
 class Listen {
   on = $state(false);
@@ -106,9 +82,7 @@ class Listen {
       const rate = rest[0] | (rest[1] << 8);
       this.rate = rate || 12_000;
       this.ctx = new AudioContext();
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-      await this.ctx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      await loadListenWorklet(this.ctx.audioWorklet, location.protocol);
       this.node = new AudioWorkletNode(this.ctx, "ferrite-rx", {
         outputChannelCount: [1],
         processorOptions: { rate, start: (rate * START_MS) / 1000, cap: (rate * CAP_MS) / 1000, stopMs: STOP_MS },

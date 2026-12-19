@@ -4,6 +4,7 @@
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import {ScopeWaterfall} from "../scope-waterfall";
+  import {watchIndicator} from "../watch-indicator";
   import {hfSignalHistory} from "../hf-signal-history";
   import { PALETTE, screenPalette } from "../core";
 
@@ -23,6 +24,7 @@
   const slotColour: Record<string, string> = { A: "var(--blue)", B: "var(--amber)", C: "var(--violet)" };
 
   const bar = $derived(ui.bar);
+  const watch = $derived(watchIndicator(ui));
   const title = $derived(ui.screen?.title || (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) || "");
   const clock = $derived(s(bar.clock) === "-" || !bar.clock ? s(bar.call) : s(bar.clock) + (n(bar.utc) === 1 ? "Z" : ""));
   const battery = $derived(Math.max(0, Math.min(100, n(bar.battery))));
@@ -199,7 +201,7 @@
       {#if n(bar.dry)}<span class="tagdry" title="Dry TX on: the PA held at 0">DRY</span>{/if}
       {#if n(bar.lock)}<span title="Keys locked">🔒︎</span>{/if}
       {#if n(bar.scan)}<span class="tag" title="Scanning">SCN</span>{/if}
-      {#if n(bar.watch) >= 2}<span class="tag" title="Watch">{n(bar.watch) >= 3 ? "TW" : "DW"}</span>{/if}
+      {#if watch}<span class="tag" title="Watch">{watch}</span>{/if}
       {#if n(bar.inbox)}<span title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
       {#if bar.gps && bar.gps !== "off"}<span class:dim={bar.gps !== "fix"} title="GPS {bar.gps}">⌖</span>{/if}
       {#if n(bar.bt_on)}<span class="bt" class:on={n(bar.bt) === 1} title={n(bar.bt) ? "Bluetooth connected" : "Bluetooth on"}>ᛒ</span>{/if}

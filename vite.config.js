@@ -59,7 +59,7 @@ function webFirmware(keep) {
 // inlined (scripts, styles, fonts, the wasm core, the firmware), in dist-single/.
 export default defineConfig(({ mode }) => ({
   // Relative asset paths in the single file, so BASE_URL ("./") also prefixes the embedded paths appfetch.ts strips.
-  base: mode === "single" ? "./" : "/",
+  base: mode === "single" ? "./" : (process.env.VITE_BASE_PATH || "/"),
   plugins: [svelte(), embedded(mode === "single"), webFirmware(mode === "app" || mode === "single"), ...(mode === "single" ? [viteSingleFile()] : [])],
   define: { __CONSOLE_VERSION__: JSON.stringify(pkg.version) },
   resolve: { alias: { "@ferrite": ferrite } },
