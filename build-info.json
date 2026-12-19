@@ -1,7 +1,7 @@
 {
   "product": "dipole-console",
   "version": "1.2.0",
-  "console": "e2c7782a49d3f7a683bf392862c6b53adf5aded7",
-  "firmware": "19d85bd4679d6210763cc77c6dca834b3ac6d471",
+  "console": "cd8cc2926fdcd6eaf1011e74de0b0a6ba783ab17",
+  "firmware": "6d1a5ec95ebca73201d4b8c28a36fa1fc7e7925c",
   "channel": "development"
 }
