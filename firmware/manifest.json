@@ -1,9 +1,9 @@
 {
  "ferrite": {
   "version": "v1.2.0",
-  "file": "dipole-hf-station-modes-6d1a5ec9.ffw",
-  "sha256": "005f71df232f4590220937cd17a20261e18ac70d9adb1fc3fb74a9d0e5a490e1",
-  "bytes": 1091683
+  "file": "dipole-rtty-open-86799329.ffw",
+  "sha256": "9f036d66873298474c5abe6e5841f6e749ea0ddbc50356873d322ae75f194b52",
+  "bytes": 1099925
  },
  "reader": {
   "version": "dipole-reader v1.2.0",
