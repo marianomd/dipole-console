@@ -1,22 +1,22 @@
 {
  "ferrite": {
   "version": "v1.2.0",
-  "file": "dipole-ble-hf-transition-1cf8a1a9.ffw",
-  "sha256": "ed3892e7131ab255b3097cf21be3dc781ca0b4ee45606bbd3a6b07f37e9864aa",
-  "bytes": 1099917
+  "file": "dipole-ferrite-0916-b33395ee.ffw",
+  "sha256": "897550b044c7f3fcb625a53d2d44119beb1fa9d0fb9cbec0dfe730046dd61a6e",
+  "bytes": 1108304
  },
  "reader": {
   "version": "dipole-reader v1.2.0",
   "file": "dipole-reader.btf",
   "sha256": "9ee7d4badca83ff6264c20055a9f9c42b66c942f7de007cbb94ed3b3aafcd726",
   "bytes": 39936,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDJsPgdD5eusKKwIUMhUGx/eEE+AEOEZ2TgBKD9I3y00erCwZrB0/Z/kD7DvfrL6ksOTn3+p7B/aaWZu+FDF3XgE=\ntrusted comment: Dipole 1.2.0 f4fd05b\noYMtj9GzotVdxC6SKPLsKykfzZAcWOh6VZieaPDYCTzPdrL9pDOYBSvxK6mVw/6ZIawTy1dJ5DNDmsjdB43sDA==\n"
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDJsPgdD5eusKKwIUMhUGx/eEE+AEOEZ2TgBKD9I3y00erCwZrB0/Z/kD7DvfrL6ksOTn3+p7B/aaWZu+FDF3XgE=\ntrusted comment: Dipole 1.2.0 development b33395ee dipole-reader\nQgiAkB7cnKfJkcLuqM7j05nkT5W4Z5b+g4nwsjgLgIevvnt7dRGONO3ZnnNzRziQfEJjopbhKzRfc0/eYAPFCA==\n"
  },
  "restorer": {
   "version": "dipole-restorer v1.2.0",
   "file": "dipole-restorer.btf",
-  "sha256": "5c8094b0e9ea728218e43dfa5bf0802e1975936eb06d3217921ae89cb8261568",
-  "bytes": 30720,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDP/F9drK7Gg1LGOsIy3uobzFpLxTapjPh0HWfR2g1++fXViVW3DpXl1YFYqtOPmtfy6/Xt7vtDWhrSQS/2uYxAA=\ntrusted comment: Dipole 1.2.0 f4fd05b\nkkhUyHcAk4MFlFbBYpvPax4oHICVXB8VPUtOg7oxWc2SC5wEHstnkN/wizT7Dr8lqNAxamWzDT5V/xAGrlkDAg==\n"
+  "sha256": "7e0bc4c192d6b5219dea63cc2983ca10fefbf3f4b027ab0f366c7fb7d074d030",
+  "bytes": 31744,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDC6kLZCaIsoIgYyZxzv9aKgLC/uBASFCMKOIuyfPkO8g9FsxzVk81RnMdXeujztZU2ZF4klbMoEoEq0cinLM+ws=\ntrusted comment: Dipole 1.2.0 development b33395ee dipole-restorer\nC1w8MtsWNEge/hd8yKapcphN3/mEqc69XO7VFdZLvqgx8nZ4A6AsHLx1DeoZjT4CzcENsSEJB+RFXpWnJBMmBw==\n"
  }
 }
