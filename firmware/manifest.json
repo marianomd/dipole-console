@@ -1,9 +1,9 @@
 {
  "ferrite": {
   "version": "v1.2.0",
-  "file": "dipole-hf-station-controls-af96991c.ffw",
-  "sha256": "3dba2533555b67dc2e2671e05b089e1b17d32b0f80b92caa1d4cdab0b9584112",
-  "bytes": 1091680
+  "file": "dipole-hf-station-cadence-19d85bd4.ffw",
+  "sha256": "9f846a868db6cbc7d3482670de12d70c9579cea57c2270406c2e4ddc0d568fcb",
+  "bytes": 1091685
  },
  "reader": {
   "version": "dipole-reader v1.2.0",
