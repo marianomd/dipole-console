@@ -14,14 +14,16 @@ Use desktop **Chrome or Edge** to connect by programming cable or Bluetooth.
 The online Console follows the latest **development build**. The downloads below include the exact
 firmware for the published release.
 
+Cable audio needs **Live View → High speed**, then **Listen**.
+
 ### Release downloads
 
-**Dipole Console 1.1.0** includes **Dipole firmware 1.1.0**. Firmware and Console share one release version.
+**Dipole Console 1.2.0** includes **Dipole firmware 1.2.0**. Firmware and Console share one release version.
 
-**Windows:** download [Dipole Console 1.1.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.1.0/dipole-console-1.1.0-windows-x64.exe)
+**Windows:** download [Dipole Console 1.2.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.2.0/dipole-console-1.2.0-windows-x64.exe)
 from the firmware release and run it. Verify it with the matching `SHA256SUMS-windows.txt`.
 
-The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.1.0/dipole-console-1.1.0-html.zip)
+The [HTML ZIP](https://github.com/marianomd/dipole/releases/download/dipole-v1.2.0/dipole-console-1.2.0-html.zip)
 is available as a browser alternative: extract it and open `dipole-console.html` in desktop Chrome or Edge.
 Both distributions include the matching signed Dipole firmware, backup reader and restorer. The HTML ZIP
 also includes the complete offline user guide. Downloads are mirrored in [Console releases](https://github.com/marianomd/dipole-console/releases).
@@ -141,9 +143,18 @@ software squelch and saved HF/AM timing controls. Earlier published downloads re
 
 ### Current development compatibility
 
-The current source integrates upstream Console through `01d4199` and matches the firmware integration
-through Ferrite `4c7ea0d3`. Radio Settings includes Dim, PTT B and the FM audio filters; APRS Settings includes
+The current source integrates Console 0.9.14 (`6885d95`) and matches the firmware integration
+through Ferrite 0.9.14 (`a399b6da`), retaining Dipole settings, signing and live HF/scope views.
+Channel copying, Find, multiple selection and range-preset preservation are included. Radio Settings includes Dim, PTT B and the FM audio filters; APRS Settings includes
 SmartBeacon presets and 70 cm frequencies. Channel sorting, zone/channel deletion, pre-write recovery,
 long link streams, picture slots and radio-palette Live View follow the integrated firmware.
 Second-slot SSTV uploads require Dipole's read-only capability response; independent product version
 numbers are never used to authorise writing over an older radio's received-picture slot.
+
+## GitHub Pages deployment
+
+The public site is built from the Console revision and its exact `firmware-revision` pin. With the matching
+signed firmware bundle already prepared, set `VITE_BASE_PATH=/dipole-console/` and run `npm run build:app`.
+Publish only the resulting `dist/` files on `gh-pages`, with `.nojekyll` and no `CNAME`. Pages serves that branch's
+root. Keep development harnesses disabled. The web build carries the signed firmware matching its Console;
+it does not modify previously published release downloads.
