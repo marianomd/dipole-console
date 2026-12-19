@@ -6,6 +6,16 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
+### Console online
+
+**[Open Dipole Console in your browser](https://marianomd.github.io/dipole-console/)**
+
+Use desktop **Chrome or Edge** to connect by programming cable or Bluetooth.
+The online Console follows the latest **development build**. The downloads below include the exact
+firmware for the published release.
+
+### Release downloads
+
 **Dipole Console 1.1.0** includes **Dipole firmware 1.1.0**. Firmware and Console share one release version.
 
 **Windows:** download [Dipole Console 1.1.0 — portable x64](https://github.com/marianomd/dipole/releases/download/dipole-v1.1.0/dipole-console-1.1.0-windows-x64.exe)
