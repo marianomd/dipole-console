@@ -286,7 +286,7 @@
                 <div class="aprsrow"><span class="l">{aprsLine(c)}</span><span class="r" class:warn={c.state === "Muted"}>{aprsPower(c)}</span></div>
                 <div class="aprsrow"><span class="l">{s(c.beacon)}</span><span class="r b">{aprsRight(c, true)}</span></div>
               {:else}
-                {#if s(c.name)}<div class="cname">{s(c.name)}</div>{/if}
+                {#if s(c.name)}<div class="cname" class:channelname={c.kind === "slot"} class:longname={s(c.name).length > 13}>{s(c.name)}</div>{/if}
                 {#if c.kind === "broadcast"}
                   {@const b = ui.bcast[slot]}
                   <div class="freq">{Number(s(c.freq)).toFixed(1)}<small> MHz</small></div>
@@ -554,19 +554,30 @@
     white-space: nowrap;
     overflow: hidden;
   }
+  .cname.channelname {
+    font-size: 26px;
+    line-height: 31px;
+  }
+  .cname.channelname.longname {
+    font-size: 22px;
+  }
   .freq {
     font: 700 46px/1 "Dipole Mono Tight", "JetBrains Mono", monospace;
     letter-spacing: -0.02em;
     margin: 2px 0 4px;
   }
   .freq.withname {
-    font-size: 30px;
+    font-size: 17px;
+    color: var(--sub);
   }
   .freq small,
   .freq2 small {
     font-size: 0.5em;
     color: var(--sub);
     margin-left: 1px;
+  }
+  .freq.withname small {
+    font-size: 1em;
   }
   .chips {
     display: flex;
