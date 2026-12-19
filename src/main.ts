@@ -1,7 +1,6 @@
 import { mount } from "svelte";
 import "./app.css";
 import App from "./App.svelte";
-import { DEV_TOOLS } from "./lib/devtools";
 import { debugWatch } from "./lib/debuglog";
 
 debugWatch();
@@ -32,7 +31,8 @@ document.head.append(icon);
 import "./lib/theme.svelte";
 
 // LINK-19.4: the Live View screen alone, for the completeness test (src/lib/harness).
-if (DEV_TOOLS && new URLSearchParams(location.search).has("readback-harness")) {
+// Keep the compile-time guard here so production builds omit the harness chunk entirely.
+if ((import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === "1") && new URLSearchParams(location.search).has("readback-harness")) {
   import("./lib/harness/ReadbackHarness.svelte").then((m) => mount(m.default, { target: document.getElementById("app")! }));
 } else {
   mount(App, { target: document.getElementById("app")! });
