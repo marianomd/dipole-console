@@ -6,9 +6,17 @@ Dipole's shortcuts, Watch modes and receiver preferences.
 
 ## Download and use
 
-**Web:** open [Dipole Console](https://marianomd.github.io/dipole-console/) in desktop Chrome or Edge.
-Connect by USB or Bluetooth; cable audio needs **Live View → High speed**, then **Listen**.
-The website follows the current development build; downloads below are the published release.
+### Console online
+
+**[Open Dipole Console in your browser](https://marianomd.github.io/dipole-console/)**
+
+Use desktop **Chrome or Edge** to connect by programming cable or Bluetooth.
+The online Console follows the latest **development build**. The downloads below include the exact
+firmware for the published release.
+
+Cable audio needs **Live View → High speed**, then **Listen**.
+
+### Release downloads
 
 **Dipole Console 1.2.0** includes **Dipole firmware 1.2.0**. Firmware and Console share one release version.
 

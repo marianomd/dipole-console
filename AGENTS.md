@@ -2,6 +2,8 @@
 
 ## Dipole release notes
 
+- Put a prominent [online Dipole Console](https://marianomd.github.io/dipole-console/) link in the README and every release. State that the website follows development while release downloads bundle their exact firmware.
+
 The owner's Dipole releases lead with Dipole's own user-facing features and fixes. Below them, name the
 Ferrite release included and any deliberately omitted or replaced changes with their reasons. Follow the
 firmware checkout's `.github/RELEASE_TEMPLATE.md` and keep the Console and firmware version numbers aligned.
