@@ -1,16 +1,22 @@
 {
+ "ferrite": {
+  "version": "v1.2.0",
+  "file": "dipole-hf-station-controls-af96991c.ffw",
+  "sha256": "3dba2533555b67dc2e2671e05b089e1b17d32b0f80b92caa1d4cdab0b9584112",
+  "bytes": 1091680
+ },
  "reader": {
-  "version": "ferrite-reader v0.9.8",
-  "file": "ferrite-reader.btf",
-  "sha256": "40128754e0fedd96b49bb9e5bf22990cedf300e92a9f9a4aa4cc6d0b1ca40314",
-  "bytes": 38912,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW8j7oF3hSigUYJlvUZdFvg2hroVwDwv0TzvaVZ+lzFfnVDHm75kKENwPE0YXcLPXAjJ2gU4tYzcQ6nF54/EULwo=\ntrusted comment: Ferrite v0.9.8 54a1c62\nvq98I9ARByGO15Y9ulgvJbXh7uFWW7zyXeaAn7vaYwUsiGwR2xFq4M2SV6Ok7CNIqIRSzeJ9YD23eQy7OKfdAA==\n"
+  "version": "dipole-reader v1.2.0",
+  "file": "dipole-reader.btf",
+  "sha256": "9ee7d4badca83ff6264c20055a9f9c42b66c942f7de007cbb94ed3b3aafcd726",
+  "bytes": 39936,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDJsPgdD5eusKKwIUMhUGx/eEE+AEOEZ2TgBKD9I3y00erCwZrB0/Z/kD7DvfrL6ksOTn3+p7B/aaWZu+FDF3XgE=\ntrusted comment: Dipole 1.2.0 f4fd05b\noYMtj9GzotVdxC6SKPLsKykfzZAcWOh6VZieaPDYCTzPdrL9pDOYBSvxK6mVw/6ZIawTy1dJ5DNDmsjdB43sDA==\n"
  },
  "restorer": {
-  "version": "ferrite-restorer v0.9.8",
-  "file": "ferrite-restorer.btf",
-  "sha256": "f7049e675aa44ae36141865e5d64243e3c76b69f74abb71d1d0d9e2f6c1c85e0",
-  "bytes": 27648,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW9TctiswSgFrLnyk79In1PTlKSI72vuBGb+6Xnp8rXZQmexUsoR3JKz7Aa97LNVdpvc3pxYwKL8ZWgVwgl2heAQ=\ntrusted comment: Ferrite v0.9.8 54a1c62\nQ4nWiRz2ugfXRnSO/K849+XXCMn1nOWx7RsfCumgesJvJ716zGlzbnMxBLzhzqF0qeI4Op2BkLQsmNwWBDLeCA==\n"
+  "version": "dipole-restorer v1.2.0",
+  "file": "dipole-restorer.btf",
+  "sha256": "5c8094b0e9ea728218e43dfa5bf0802e1975936eb06d3217921ae89cb8261568",
+  "bytes": 30720,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQdkl9wGXGuDP/F9drK7Gg1LGOsIy3uobzFpLxTapjPh0HWfR2g1++fXViVW3DpXl1YFYqtOPmtfy6/Xt7vtDWhrSQS/2uYxAA=\ntrusted comment: Dipole 1.2.0 f4fd05b\nkkhUyHcAk4MFlFbBYpvPax4oHICVXB8VPUtOg7oxWc2SC5wEHstnkN/wizT7Dr8lqNAxamWzDT5V/xAGrlkDAg==\n"
  }
 }
