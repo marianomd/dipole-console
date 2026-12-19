@@ -1,8 +1,8 @@
 {
  "ferrite": {
   "version": "v1.2.0",
-  "file": "dipole-ble-hf-live-5617f99a.ffw",
-  "sha256": "3d60c893318bbe7bc7d94f564ba2ffabbcb5ab1a45e35ce19957cd05aabfe9ef",
+  "file": "dipole-ble-hf-transition-1cf8a1a9.ffw",
+  "sha256": "ed3892e7131ab255b3097cf21be3dc781ca0b4ee45606bbd3a6b07f37e9864aa",
   "bytes": 1099917
  },
  "reader": {
