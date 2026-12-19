@@ -1711,7 +1711,7 @@ mod tests {
         assert!(settings.sq_soft);
         let mut upgraded = Bytes(Vec::new());
         settings.save(&mut upgraded);
-        assert_eq!(upgraded.0.len(), 479);
+        assert_eq!(upgraded.0.len(), 482);
         assert_eq!(&upgraded.0[..426], legacy.as_slice());
         assert_eq!(upgraded.0[426], 0);
     }
