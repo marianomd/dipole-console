@@ -1,9 +1,9 @@
 {
  "ferrite": {
   "version": "v1.3.0",
-  "file": "dipole-1.3.0.ffw",
-  "sha256": "769b4a725344c990f0593490b198498cd739b2cf13f4c58e9bf9c8602aab9cf3",
-  "bytes": 1108290
+  "file": "dipole-rtty-auto-1ad44452.ffw",
+  "sha256": "97019941dfe5abd7c9356393b55c7e7ac71d422b44dbfb1caf0e58568e94ed8e",
+  "bytes": 1118571
  },
  "reader": {
   "version": "dipole-reader v1.3.0",
