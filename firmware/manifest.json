@@ -1,9 +1,9 @@
 {
  "ferrite": {
   "version": "v1.3.0",
-  "file": "dipole-hf-memory-82d35f18.ffw",
-  "sha256": "754d35d92cd58230c3701aae570b989a8894c3d0443491ae993517653e8e63e8",
-  "bytes": 1118569
+  "file": "dipole-channel-delete-c6479c29.ffw",
+  "sha256": "dd4a9402f7cd94478c086adcc161a83c3eaddc923b98dd54c585e2b5820493e6",
+  "bytes": 1118568
  },
  "reader": {
   "version": "dipole-reader v1.3.0",
