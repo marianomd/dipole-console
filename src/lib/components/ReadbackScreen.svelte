@@ -676,10 +676,6 @@
     color: var(--text);
     font-size: 11px;
   }
-  .tag {
-    font: 700 10px/1 var(--mono, monospace);
-    color: var(--blue);
-  }
   .entry {
     padding: 4px 8px 6px;
     border-bottom: 1px solid var(--line);
