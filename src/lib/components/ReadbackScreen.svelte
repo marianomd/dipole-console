@@ -4,7 +4,7 @@
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import {ScopeWaterfall} from "../scope-waterfall";
-  import {watchIndicator} from "../watch-indicator";
+  import {watchIndicator, scanRateIndicator} from "../watch-indicator";
   import {hfSignalHistory} from "../hf-signal-history";
   import { PALETTE, screenPalette } from "../core";
 
@@ -25,7 +25,8 @@
 
   const bar = $derived(ui.bar);
   const watch = $derived(watchIndicator(ui));
-  const title = $derived(ui.screen?.title || (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) || "");
+  const scanRate = $derived(scanRateIndicator(ui));
+  const title = $derived(ui.screen?.title ?? (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) ?? "");
   const clock = $derived(s(bar.clock) === "-" || !bar.clock ? s(bar.call) : s(bar.clock) + (n(bar.utc) === 1 ? "Z" : ""));
   const battery = $derived(Math.max(0, Math.min(100, n(bar.battery))));
   const batteryPixels = $derived(battery === 100 ? 13 : battery === 0 ? 0 : Math.max(1, Math.min(12, Math.floor((battery * 13 + 50) / 100))));
@@ -195,14 +196,17 @@
 <div class="screen" data-readback-screen data-theme-radio={radioTheme ?? undefined} style={paletteVars} style:width={`${W}px`} style:height={`${H}px`} aria-label="The radio's screen, from the UI readback">
   <!-- status bar -->
   <div class="sbar" style:height={`${BAR}px`}>
-    <span class="title">{title}</span>
+    <span class="status-left">
+      {#if title}<span class="title">{title}</span>{/if}
+      {#if n(bar.lock)}<span class="status-mark" title="Keys locked">🔒︎</span>{/if}
+      {#if n(bar.scan)}<span class="status-mark" title="Scanning">SCN</span>{/if}
+      {#if watch}<span class="status-mark" title="Watch">{watch}</span>{/if}
+      {#if scanRate}<span class="scan-rate" aria-label="Scan speed" title="Frequencies checked per second">{scanRate}</span>{/if}
+      {#if n(bar.inbox)}<span class="status-mail" title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
+    </span>
     <span class="clock">{clock}</span>
     <span class="icons">
       {#if n(bar.dry)}<span class="tagdry" title="Dry TX on: the PA held at 0">DRY</span>{/if}
-      {#if n(bar.lock)}<span title="Keys locked">🔒︎</span>{/if}
-      {#if n(bar.scan)}<span class="tag" title="Scanning">SCN</span>{/if}
-      {#if watch}<span class="tag" title="Watch">{watch}</span>{/if}
-      {#if n(bar.inbox)}<span title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
       {#if bar.gps && bar.gps !== "off"}<span class:dim={bar.gps !== "fix"} title="GPS {bar.gps}">⌖</span>{/if}
       {#if n(bar.bt_on)}<span class="bt" class:on={n(bar.bt) === 1} title={n(bar.bt) ? "Bluetooth connected" : "Bluetooth on"}>ᛒ</span>{/if}
       {#if batteryPercentVisible}<span class="battery-pct" class:low={battery <= 30}>{battery}%</span>{/if}
@@ -403,11 +407,32 @@
   }
   .sbar {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    padding: 0 6px;
+    box-sizing: border-box;
+    padding: 0 7px 0 6px;
     border-bottom: 1px solid var(--line);
     font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .status-left {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .status-mark, .scan-rate {
+    flex: 0 0 auto;
+    font-weight: 700;
+    color: var(--sub);
+  }
+  .scan-rate { font-size: 10px; }
+  .status-mail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .title {
     color: var(--sub);
@@ -424,6 +449,7 @@
     justify-content: flex-end;
     align-items: center;
   }
+  .icons > span { flex-shrink: 0; }
   .dim {
     color: var(--dim);
   }
